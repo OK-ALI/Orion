@@ -34,6 +34,7 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
       }
       await page.getByRole('button',{name:'View included information'}).click();
       await expect(page.getByRole('button',{name:'Close dialog',exact:true})).toBeFocused();
+      await page.keyboard.press('Control+f');await expect(page.getByRole('dialog')).toHaveCount(1);await expect(page.getByPlaceholder(/Search movies, series and people/)).toHaveCount(0);
       const dialog=page.getByRole('dialog');const box=await dialog.boundingBox(),viewport=await page.evaluate(()=>({w:innerWidth,h:innerHeight}));
       evidence.cases.push({name:scenario.name+'-dialog-metrics',metrics:await dialog.evaluate(el=>({background:getComputedStyle(el).backgroundColor,overflow:el.scrollWidth-el.clientWidth,rect:el.getBoundingClientRect().toJSON(),header:el.querySelector('header').getBoundingClientRect().toJSON(),close:el.querySelector('header button').getBoundingClientRect().toJSON(),viewport:{width:innerWidth,height:innerHeight}}))});
       expect(await dialog.evaluate(el=>getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
@@ -57,6 +58,11 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
       await page.locator('.sidebar').hover();await page.locator('.sidebar-item').filter({hasText:/^Settings$/}).click();
       const desktopNotes=page.getByRole('button',{name:/View Release Notes/});await desktopNotes.click();
       await expect(page.getByRole('dialog').locator('.eyebrow')).toHaveText('Orion Desktop 4.0.0');await page.keyboard.press('Escape');await expect(desktopNotes).toBeFocused();
+      await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Enter Music Planet',exact:true}).click();await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();
+      await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Feedback Center',exact:true}).click();await expect(page.getByRole('heading',{name:'Feedback Center',exact:true})).toBeVisible();await expect(page.locator('.app-shell')).toHaveClass(/music-world/);
+      for(const r of await bounds('.feedback-page,.feedback-card,.feedback-page-header button')){expect(r.left).toBeGreaterThanOrEqual(-1);expect(r.right).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth)+1);}
+      const musicCapture=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(testInfo.outputPath(scenario.name+'-music-feedback-native.png'),Buffer.from(musicCapture,'base64'));
+      await page.getByRole('button',{name:'Back',exact:true}).last().click();await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Return to Cinema',exact:true}).click();
       evidence.cases.push({name:scenario.name,status:'PASS',observed:'All three forms fit without horizontal clipping; diagnostic dialog stays within viewport; focus traps/restores; offline Mobile notes scroll independently with fixed heading/close.'});
     }
     expect(evidence.pageErrors).toHaveLength(0);

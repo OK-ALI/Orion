@@ -23,12 +23,13 @@ export default function FeedbackPage({onBack,initialError}){
   }
   async function saved(){const result=await serial.current;if(result?.ok===false){setError(result.error||'STORAGE_UNAVAILABLE');return false;}return true;}
   async function action(fn){if(busy||sending.current)return;setBusy(true);try{if(!await saved())return;return apply(await fn());}catch{setError('UNCONFIRMED');}finally{setBusy(false);}}
-  async function send(){if(sending.current||busy)return;sending.current=true;setBusy(true);try{if(!await saved())return;const result=apply(await window.electron.feedbackSend());if(result?.ok&&result.data.sent){setReceipt(result.data.sent);setMode('sent');}}catch{setError('UNCONFIRMED');}finally{sending.current=false;setBusy(false);}}
+  async function restoreSendState(error){try{const result=await window.electron.feedbackState();if(result.ok&&alive.current){setState(result.data);latest.current=result.data.draft;}}catch{}if(alive.current)setError(error||'UNCONFIRMED');}
+  async function send(){if(sending.current||busy)return;sending.current=true;setBusy(true);try{if(!await saved())return;const result=apply(await window.electron.feedbackSend());if(result?.ok&&result.data.sent){setReceipt(result.data.sent);setMode('sent');}else await restoreSendState(result?.error);}catch{await restoreSendState('UNCONFIRMED');}finally{sending.current=false;setBusy(false);}}
   async function showPreview(){if(!await saved())return;const result=await window.electron.feedbackPreview();if(result.ok)setPreview(result.data);else setError(result.error);}
   async function newReport(){const result=await action(()=>window.electron.feedbackBegin({area:'Other',online:navigator.onLine}));if(result?.ok){setMode('form');setReceipt(null);}}
   async function addInformation(id){const result=await action(()=>window.electron.feedbackFollowup(id));if(result?.ok){setMode('form');setReceipt(null);}}
   const draft=state?.draft,locked=busy||draft?.frozen;
-  return <div className="feedback-page"><header className="feedback-page-header"><div><span className="eyebrow">Your voice</span><h1>{mode==='sent'?'Feedback sent':mode==='history'?'Feedback History':'Feedback Center'}</h1></div><button className="btn btn-secondary" onClick={onBack}>Back</button></header>
+  return <div className="feedback-page" onKeyDownCapture={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'&&['INPUT','TEXTAREA'].includes(event.target.tagName))event.stopPropagation();}}><header className="feedback-page-header"><div><span className="eyebrow">Your voice</span><h1>{mode==='sent'?'Feedback sent':mode==='history'?'Feedback History':'Feedback Center'}</h1></div><button className="btn btn-secondary" onClick={onBack}>Back</button></header>
     {error&&<p role="alert" className="feedback-error">{errors[error]||'Feedback is unavailable. Please try again.'}</p>}
     {!state&&!error&&<p role="status">Opening Feedback…</p>}
     {mode==='sent'&&receipt&&<section className="feedback-card"><h2>Thanks for helping improve Orion.</h2><p>Orion Feedback ID</p><p className="feedback-id">{receipt.feedbackId}</p>

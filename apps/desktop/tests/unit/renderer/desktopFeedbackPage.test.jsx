@@ -43,6 +43,19 @@ describe('Desktop Feedback form (mocked transport)',()=>{
     fireEvent.change(input,{target:{value:'Edited report content'}});expect(input).toHaveValue('Edited report content');
     if(type==='idea')expect(screen.getByLabelText('How would this help?',{exact:true})).toHaveValue('Saved usefulness');
   });
+  it('refreshes frozen native state after an uncertain send so editing is locked and Retry is visible',async()=>{
+    const initial={subject:'Offline report',message:'A persisted report'};const api=bridge(initial);
+    api.feedbackSend.mockImplementationOnce(async()=>{api.feedbackState.mockResolvedValue({ok:true,data:{draft:{...draft,...initial,frozen:true},receipts:[],available:true}});return {ok:false,error:'UNCONFIRMED'};});
+    render(<FeedbackPage onBack={()=>{}}/>);await screen.findByLabelText('Title');fireEvent.click(screen.getByRole('button',{name:'Send',exact:true}));
+    expect(await screen.findByRole('button',{name:'Retry sending'})).toBeEnabled();expect(screen.getByLabelText('Title')).toBeDisabled();expect(screen.getByLabelText('What happened?',{exact:true})).toHaveValue('A persisted report');
+    expect(screen.getByRole('alert')).toHaveTextContent('Delivery could not be confirmed');fireEvent.click(screen.getByRole('button',{name:'Retry sending'}));await screen.findByRole('heading',{name:'Feedback sent'});expect(api.feedbackSend).toHaveBeenCalledTimes(2);
+  });
+  it('keeps text undo and dialog shortcuts inside the new Feedback experience',async()=>{
+    bridge({message:'Editable draft'});const routed=vi.fn();window.addEventListener('keydown',routed);
+    try{render(<FeedbackPage onBack={()=>{}}/>);const input=await screen.findByLabelText('What happened?',{exact:true});fireEvent.keyDown(input,{key:'z',ctrlKey:true});expect(routed).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button',{name:'View included information'}));await screen.findByRole('dialog');fireEvent.keyDown(screen.getByRole('button',{name:'Close dialog'}),{key:'f',ctrlKey:true});expect(routed).not.toHaveBeenCalled();
+    }finally{window.removeEventListener('keydown',routed);}
+  });
   it('normalizes equivalent report text and remembers both-world diagnostic areas',()=>{
     expect(distinctReportText('One  report','one report')).toBe('');expect(feedbackArea('music-settings')).toBe('Music Planet');expect(feedbackArea('tv')).toBe('TV');
   });

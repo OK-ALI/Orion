@@ -3,7 +3,8 @@ import { useLayoutEffect,useRef } from 'react';
 export default function FeedbackDialog({title,onClose,children,headerContent}){
   const ref=useRef(null),close=useRef(onClose);close.current=onClose;
   useLayoutEffect(()=>{const previous=document.activeElement;const shell=ref.current;
-    const handler=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close.current();}
+    const handler=event=>{if(event.key==='?'||((event.ctrlKey||event.metaKey)&&['f','k','z'].includes(event.key.toLowerCase()))){event.preventDefault();event.stopPropagation();}
+      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close.current();}
       if(event.key==='Tab'){const items=[...shell.querySelectorAll('button,a,input,select,textarea,[tabindex="0"]')].filter(el=>!el.disabled);
         if(!items.length){event.preventDefault();return;}const first=items[0],last=items.at(-1);
         if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}};

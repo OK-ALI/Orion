@@ -3,6 +3,7 @@ const {test,expect,_electron:electron}=require('@playwright/test');
 const desktop=path.resolve(__dirname,'../..');
 async function launch(profile){
   const app=await electron.launch({...(process.env.ORION_QUALIFICATION_EXE?{executablePath:process.env.ORION_QUALIFICATION_EXE}:{}),args:[...(process.env.ORION_QUALIFICATION_EXE?[]:[desktop]),'--orion-electron-test','--user-data-dir='+profile],timeout:30000});
+  await app.evaluate(()=>{const original=globalThis.fetch;globalThis.fetch=async(...args)=>{if(String(args[0])==='https://orion-feedback.okali-orion.workers.dev/v1/feedback')throw Error('Isolated test offline transport');return original(...args);};});
   const page=await app.firstWindow();await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>{w.webContents.setBackgroundThrottling(false);w.showInactive();}));
   await page.waitForFunction(()=>!!window.electron?.feedbackState);
   await page.evaluate(()=>{localStorage.setItem('orion.desktop.welcome.major.v1',JSON.stringify({schema:1,major:4}));localStorage.setItem('orion.sidebar.cinema.mode','pinned');localStorage.setItem('orion.sidebar.music.mode','pinned');localStorage.setItem('orion_google_auth_skipped','true');});
@@ -44,6 +45,12 @@ test('v4 Feedback drafts survive native encrypted restart; both-world utility an
     await page.getByLabel('What happened?',{exact:true}).fill('Edited safe draft after restart; no email sent.');
     await expect(page.getByLabel('Severity',{exact:true})).toHaveValue('Blocking');await expect(page.getByLabel('Reply email · optional',{exact:true})).toHaveValue('unfinished@');
     record('Draft restart','Encrypted draft including unfinished optional email survives a new Electron process');
+    await page.getByLabel('Reply email · optional',{exact:true}).fill('');await page.getByRole('button',{name:'Send',exact:true}).click();
+    await expect(page.getByRole('button',{name:'Retry sending',exact:true})).toBeEnabled();await expect(page.getByLabel('Title',{exact:true})).toBeDisabled();
+    expect((await page.evaluate(()=>window.electron.feedbackState())).data.draft.frozen).toBe(true);
+    await app.close();({app,page}=await launch(profile));page.on('pageerror',()=>evidence.pageErrors++);await page.getByRole('button',{name:'Feedback Center',exact:true}).click();
+    await expect(page.getByRole('button',{name:'Retry sending',exact:true})).toBeEnabled();await expect(page.getByLabel('Title',{exact:true})).toHaveValue('Desktop draft restart check');
+    record('Offline UI and frozen restart','Mocked native transport sends no email; real encrypted service freezes the report, UI locks editing and shows Retry immediately and after restart.');
     await page.getByRole('button',{name:'Back',exact:true}).last().click();
     await page.getByRole('button',{name:'Enter Music Planet',exact:true}).click();await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Feedback Center',exact:true}).click();await expect(page.getByRole('heading',{name:'Feedback Center'})).toBeVisible();
