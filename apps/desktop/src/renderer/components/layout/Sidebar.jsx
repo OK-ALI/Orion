@@ -23,6 +23,7 @@ import {
   KeyboardIcon,
   SidebarDockIcon,
 } from "../common/Icons";
+import '../../features/feedback/feedback.css';
 import {
   SIDEBAR_MODES,
   SIDEBAR_MODE_EVENT,
@@ -297,6 +298,9 @@ export default function Sidebar({
               <span className="sidebar-item-label">{label}</span>
             </div>
           ))}
+          <button className="sidebar-feedback-utility" onClick={() => onNavigate(musicWorld ? 'music-feedback' : 'feedback')} aria-label="Feedback Center" title="Feedback Center">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 21l1.9-5.3A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg><span className="sidebar-item-label">Feedback</span>
+          </button>
           {onShowShortcuts && (
             <div className="sidebar-item" onClick={onShowShortcuts}>
               <span className="sidebar-item-icon"><KeyboardIcon size={20} /></span>

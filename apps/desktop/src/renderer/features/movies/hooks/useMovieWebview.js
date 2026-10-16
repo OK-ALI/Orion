@@ -82,8 +82,8 @@ import { persistPlaybackProgressDetails } from "../../../services/viewingStateVe
 export function useMovieWebview(context) {
   const { autoMarkedRef, autoplayDoneRef, d, downloadResolutionActive, dubMode, failoverTimeoutRef, initialSeekDoneRef, playbackIntentRef, isWatched, item, lastKnownTimeRef, loading, onHistory, onMarkWatchedRef, onPlay, pipUrlRef, pipWebContentsIdRef, playerSource, playerWrapRef, playing, progressKey, progressViaFrames, resolvedPlayerUrlRef, resolvingUrlRef, saveProgress, saveProgressRef, seekBackCooldownRef, setInterceptedSubs, setM3u8Url, setPipOpen, setPlayerFullscreen, setPlayerSource, setPlaying, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setResumeTime, setShowFailoverPrompt, setShowResumePrompt, setWebviewLoading, switchingToMiniPlayerRef, voiceBoost, watchedThreshold, webviewLoading, webviewRef } = context;
   const { healthEvidenceRef, playerEventProgressRef, attemptedSourcesRef, observePlaybackProgress, reportSourceHealth } = useCinemaPlaybackEvidence({
-    affinitySourceRef: context.affinitySourceRef, recordAffinity: !downloadResolutionActive,
-    playing, sourceId: playerSource, mediaType: "movie", resetKey: item.id, viewingKey: progressKey, webviewRef,
+    affinitySourceRef: context.affinitySourceRef, recordAffinity: !downloadResolutionActive, onVerified: context.anime?.verified,
+    playing, sourceId: playerSource, mediaType: "movie", resetKey: context.anime?.active ? item.id + ':' + dubMode + ':' + context.anime.url : item.id, viewingKey: progressKey, webviewRef,
     lastKnownTimeRef, setWebviewLoading, setShowFailoverPrompt,
   });
   const automaticFailoverRef = useRef(null);
@@ -170,7 +170,7 @@ export function useMovieWebview(context) {
 
   // Provider startup budget; established playback retains the 15-second stall limit.
   useEffect(() => {
-    if (!playing || downloadResolutionActive) {
+    if (!playing || downloadResolutionActive || context.anime?.active && context.anime.state !== "verified") {
       setShowFailoverPrompt(false);
       return undefined;
     }
@@ -203,9 +203,10 @@ export function useMovieWebview(context) {
     }, 2000);
 
     return () => clearInterval(interval);
-  }, [downloadResolutionActive, playing, playerSource, item.id, webviewLoading, startupTimeoutMs, reportSourceHealth]);
+  }, [downloadResolutionActive, playing, playerSource, item.id, webviewLoading, startupTimeoutMs, reportSourceHealth, context.anime?.state, context.anime?.url]);
 
   const handleFailoverNextSource = useCallback((automatic = false) => {
+    if (automatic === true && context.anime?.active) return false;
     reportSourceHealth("degraded", "playback-stalled", automatic
       ? "Orion switched sources after playback stalled."
       : "The user switched after playback stalled.");
@@ -460,7 +461,7 @@ export function useMovieWebview(context) {
 
   const startMoviePlayback = useCallback((time = 0, intentType = null) => {
     if (!playing && context.affinitySourceRef) {
-      const preferred = getPreferredSource("movie", item.id);
+      const preferred = context.anime?.eligible ? playerSource : getPreferredSource("movie", item.id);
       context.affinitySourceRef.current = preferred;
       setPlayerSource(preferred);
     }

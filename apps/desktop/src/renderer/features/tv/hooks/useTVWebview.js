@@ -94,8 +94,8 @@ export function useTVWebview(context) {
     ? `tv_${item.id}_s${selectedSeason}e${selectedEp.episode_number}`
     : null;
   const { healthEvidenceRef, playerEventProgressRef, attemptedSourcesRef, observePlaybackProgress, reportSourceHealth } = useCinemaPlaybackEvidence({
-    affinitySourceRef: context.affinitySourceRef, recordAffinity: !downloadResolutionActive,
-    playing, sourceId: playerSource, mediaType: isAnime ? "anime" : "tv", resetKey: currentProgressKey, viewingKey: currentProgressKey,
+    affinitySourceRef: context.affinitySourceRef, recordAffinity: !downloadResolutionActive, onVerified: context.anime?.verified,
+    playing, sourceId: playerSource, mediaType: isAnime ? "anime" : "tv", resetKey: context.anime?.active ? currentProgressKey + ':' + dubMode + ':' + context.anime.url : currentProgressKey, viewingKey: currentProgressKey,
     webviewRef, durationRef, lastKnownTimeRef, setWebviewLoading, setShowFailoverPrompt,
   });
   const automaticFailoverRef = useRef(null);
@@ -118,7 +118,7 @@ export function useTVWebview(context) {
   }, [currentProgressKey]);
   // Auto-failover detection effect
   useEffect(() => {
-    if (!playing || downloadResolutionActive) {
+    if (!playing || downloadResolutionActive || context.anime?.active && context.anime.state !== "verified") {
       setShowFailoverPrompt(false);
       clearTimeout(failoverTimeoutRef.current);
       return;
@@ -134,8 +134,9 @@ export function useTVWebview(context) {
       }
     }, startupTimeoutMs);
     return () => clearTimeout(failoverTimeoutRef.current);
-  }, [downloadResolutionActive, playing, playerSource, selectedEp?.episode_number, startupTimeoutMs, reportSourceHealth]);
+  }, [downloadResolutionActive, playing, playerSource, selectedEp?.episode_number, startupTimeoutMs, reportSourceHealth, context.anime?.state, context.anime?.url]);
   const handleFailoverNextSource = useCallback((automatic = false) => {
+    if (automatic === true && context.anime?.active) return false;
     reportSourceHealth("degraded", "playback-stalled", automatic
       ? "Orion switched sources after playback stalled."
       : "The user switched after playback stalled.");
@@ -702,7 +703,7 @@ export function useTVWebview(context) {
   const startPlayingEp = (ep, time = 0, intentType = null) => {
     const epProgressKey = `tv_${item.id}_s${selectedSeason}e${ep.episode_number}`;
     if (context.affinitySourceRef && (!playing || affinityEpisodeKeyRef.current !== epProgressKey)) {
-      const preferred = getPreferredSource("tv", item.id);
+      const preferred = context.anime?.eligible ? playerSource : getPreferredSource("tv", item.id);
       context.affinitySourceRef.current = preferred;
       setPlayerSource(preferred);
     }

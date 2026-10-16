@@ -72,6 +72,7 @@ export const NON_ANIME_DEFAULT_SOURCE = DESKTOP_DEFAULT_CINEMA_SOURCE_ID;
 export const ANIME_DEFAULT_SOURCE = DESKTOP_DEFAULT_CINEMA_SOURCE_ID;
 
 export function getDesktopSourceUrl(sourceId, ...args) {
+  if (["aniembed", "anilink"].includes(sourceId)) return "about:blank";
   const target = sharedGetSourceUrl(sourceId, ...args);
   if (!target || !sourceRequiresIframeWrapper(sourceId)) return target;
   return `orion-media://player/videasy?src=${encodeURIComponent(target)}`;

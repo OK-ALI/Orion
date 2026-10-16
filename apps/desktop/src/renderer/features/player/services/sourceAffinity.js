@@ -24,9 +24,15 @@ function readPreferences() {
 }
 
 // Episodic progress remains episode-scoped; preference deliberately excludes season/episode.
-export function getPreferredSource(mediaType, mediaId) {
+export function getSavedSourcePreference(mediaType, mediaId) {
   const entry = readPreferences()[titleKey(mediaType, mediaId)];
-  return validSource(entry?.sourceId, mediaType)?.id || DEFAULT_CINEMA_SOURCE_ID;
+  return validSource(entry?.sourceId, mediaType) ? entry : null;
+}
+export function getSavedPreferredSource(mediaType, mediaId) {
+  return getSavedSourcePreference(mediaType, mediaId)?.sourceId || null;
+}
+export function getPreferredSource(mediaType, mediaId) {
+  return getSavedPreferredSource(mediaType, mediaId) || DEFAULT_CINEMA_SOURCE_ID;
 }
 
 // Called only by the existing two-advancing-observation evidence transition.

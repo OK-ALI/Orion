@@ -33,8 +33,9 @@ describe("Desktop title and series source affinity", () => {
   });
   it.each([false,true])("writes only natural verified playback; diagnostic preparation=%s", preparing => {
     window.electron = { recordCinemaSourceHealth: vi.fn(async()=>{}), listCinemaSourceHealth: vi.fn(async()=>[]) };
+    const onVerified=vi.fn();
     const view = renderHook(() => useCinemaPlaybackEvidence({
-      playing:true, sourceId:"vidlink", mediaType:"tv", resetKey:"tv_42_s2e1", viewingKey:"tv_42_s2e1",
+      onVerified, playing:true, sourceId:"vidlink", mediaType:"tv", resetKey:"tv_42_s2e1", viewingKey:"tv_42_s2e1",
       affinitySourceRef:{current:"vidlink"}, recordAffinity:!preparing, webviewRef:{current:null},
       lastKnownTimeRef:{current:0},setWebviewLoading:vi.fn(),setShowFailoverPrompt:vi.fn(),
     }));
@@ -44,6 +45,7 @@ describe("Desktop title and series source affinity", () => {
     act(()=>view.result.current.observePlaybackProgress({currentTime:12,duration:100}));
     act(()=>view.result.current.observePlaybackProgress({currentTime:13,duration:100}));
     expect(getPreferredSource("tv",42)).toBe(preparing?"vixsrc":"vidlink");
+    expect(onVerified).toHaveBeenCalledTimes(preparing ? 0 : 1);
   });
   it("transient failures and healthy automatic fallback retain the remembered manual provider", () => {
     rememberSourceAffinity("tv_42_s1e1","vidlink");

@@ -81,6 +81,8 @@ import { beginDownloadSourceScope, restoreDownloadSource } from "../../player/se
 import { initialDownloadSource } from "../../player/services/downloadSourceRecovery";
 import { useDownloadSourceRecovery } from "../../player/hooks/useDownloadSourceRecovery";
 import { useStreamCapture } from "../../player/hooks/useStreamCapture";
+import { useDesktopAnime } from '../../anime/hooks/useDesktopAnime';
+import { isDesktopAnimeSource, getAnimePreference } from '../../anime/services/animePreferences';
 import { getPreferredSource } from "../../player/services/sourceAffinity";
 
 export function useTVController({
@@ -146,12 +148,12 @@ const [details, setDetails] = useState(null);
   const [captureSessionId, setCaptureSessionId] = useState(null);
   const [interceptedSubs, setInterceptedSubs] = useState([]);
   const [playerSource, setPlayerSource] = useState(
-    () => getPreferredSource("tv", item.id),
+    () => (isAnimeContent(item) ? getAnimePreference("tv", item.id).sourceId : getPreferredSource("tv", item.id)),
   );
 
   const affinitySourceRef = useRef(playerSource);
   useEffect(() => {
-    const preferred = getPreferredSource("tv", item.id);
+    const preferred = (isAnimeContent(item) ? getAnimePreference("tv", item.id).sourceId : getPreferredSource("tv", item.id));
     affinitySourceRef.current = preferred;
     setPlayerSource(preferred);
   }, [item.id]);
@@ -234,6 +236,12 @@ const [details, setDetails] = useState(null);
     [item.id, details],
   );
 
+  const lastKnownTimeRef = useRef(0);
+  const anime = useDesktopAnime({ item, detail: details, type: 'tv', isAnime, sourceId: playerSource,
+    setSourceId: setPlayerSource, variant: dubMode, setVariant: setDubMode, playing, apiKey,
+    affinitySourceRef, playbackIntentRef, lastKnownTimeRef, initialSeekDoneRef, season: selectedEp?._tmdbSeason ?? (anilistSeasons?.length && (details?.seasons || []).filter(s => s.season_number > 0).length <= 1 ? 1 : selectedSeason),
+    episode: selectedEp?._tmdbAbsolute ?? selectedEp?.episode_number, });
+  const getPlaybackUrl = (...args) => isDesktopAnimeSource(args[0]) ? anime.url : getDesktopSourceUrl(...args);
   const [downloaderFolder, setDownloaderFolder] = useState(
     () => storage.get("downloaderFolder") || "",
   );
@@ -266,7 +274,7 @@ const [details, setDetails] = useState(null);
     () => storage.get("watchedThreshold") ?? 20,
   );
   const autoMarkedRef = useRef(false);
-  const lastKnownTimeRef = useRef(0);
+
   const durationRef = useRef(0); // tracked for AniSkip progress bar markers
   const seekBackCooldownRef = useRef(0);
 
@@ -473,13 +481,13 @@ const [details, setDetails] = useState(null);
   }, [item.id, isAnime]);
 
   useEffect(() => {
-    const normalized = normalizeSelectableSourceId(playerSource, { mediaType: "tv" });
+    const normalized = normalizeSelectableSourceId(playerSource, { mediaType: "tv", anime: isAnime });
     if (normalized !== playerSource) setPlayerSource(normalized);
-  }, [downloadTarget, playerSource]);
+  }, [downloadTarget, playerSource, isAnime]);
 
   const selectPlayerSource = useCallback((sourceId) => {
     if (downloadResolutionActive) return false;
-    const next = normalizeSelectableSourceId(sourceId, { mediaType: "tv" });
+    const next = normalizeSelectableSourceId(sourceId, { mediaType: "tv", anime: isAnime });
     if (next === playerSource) return false;
     const progressKey = selectedEp
       ? `tv_${item.id}_s${selectedSeason}e${selectedEp.episode_number}`
@@ -492,12 +500,13 @@ const [details, setDetails] = useState(null);
     );
     playbackIntentRef.current = createStartPlaybackIntent({ time: verifiedPosition });
     initialSeekDoneRef.current = false;
+    anime.choose(next);
     affinitySourceRef.current = next;
     setPlayerSource(next);
     setDownloadTarget(null);
     setDownloadResolutionError("");
     return true;
-  }, [downloadResolutionActive, item.id, playerSource, selectedEp, selectedSeason]);
+  }, [downloadResolutionActive, isAnime, anime.choose, item.id, playerSource, selectedEp, selectedSeason]);
 
   // Resolve allmanga episode URL via main-process IPC (GraphQL, no CORS)
   useEffect(() => {
@@ -604,7 +613,10 @@ const [details, setDetails] = useState(null);
       if (downloadResolutionActive && (!captureSessionId || payload?.sessionId !== captureSessionId)) return;
       if (captureSessionId && payload?.sessionId && payload.sessionId !== captureSessionId) return;
       const url = typeof payload === "string" ? payload : payload?.url || payload?.displayUrl;
-      if (!url) return;
+      if (!url || url === "about:blank") {
+      if (anime.active) onPlaybackSession?.({animeIdentityPending:true,sourceId:playerSource,mediaType:'tv',mediaId:item.id});
+      return;
+    }
       setM3u8Url((prev) => (prev !== url ? url : prev));
       setM3u8Context(typeof payload === "string" ? { url } : payload);
     });
@@ -761,7 +773,7 @@ const [details, setDetails] = useState(null);
   });
 
     const { currentEpDownload, currentProgressKey, handleFailoverNextSource, handleManualSkip, startEpisodeDownloadResolution, startPlayingEp, voiceBoostState } = useTVWebview({
-    affinitySourceRef,
+    anime, affinitySourceRef,
     anilistData, autoMarkedRef, d, downloadResolutionActive, downloadsByEpisodeKey, dubMode, durationRef, failoverTimeoutRef, initialSeekDoneRef, playbackIntentRef, introSkipMode, isAnime, isAsync, item, lastKnownTimeRef, localCountdownStartedRef, onHistory, onMarkWatchedRef, onPlay, pipWebContentsIdRef, playerSource, playerWrapRef, playing, progressViaFrames, resetAutoplayRef, resolvedPlayerUrlRef, resolvingUrlRef, saveProgressRef, seekBackCooldownRef, selectedEp, selectedSeason, setCountdownStartedRef, setInterceptedSubs, setM3u8Url, setPlayerSource, setPlaying, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setSelectedEp, setShowFailoverPrompt, setShowResumePrompt, setSkipPrompt, setSkipTimings, setWebviewLoading, skipPrompt, skipTimings, switchingToMiniPlayerRef, triggerAutoplayRef, voiceBoost, watchedThreshold, webviewLoading, webviewRef
   });
   useEffect(() => {
@@ -871,7 +883,7 @@ const [details, setDetails] = useState(null);
     const episode = selectedEp.episode_number;
     const url = isAsync
       ? resolvedPlayerUrl
-      : getDesktopSourceUrl(playerSource, "tv", { tmdbId: item.id, imdbId: d?.external_ids?.imdb_id || d?.imdb_id }, selectedSeason, episode, getSourceResumeParams(playerSource, storage.get(`dlTime_tv_${item.id}_s${selectedSeason}e${episode}`), "tv"), playerAccentColor, playerSubLang);
+      : getPlaybackUrl(playerSource, "tv", { tmdbId: item.id, imdbId: d?.external_ids?.imdb_id || d?.imdb_id }, selectedSeason, episode, getSourceResumeParams(playerSource, storage.get(`dlTime_tv_${item.id}_s${selectedSeason}e${episode}`), "tv"), playerAccentColor, playerSubLang);
     if (!url) return;
     const progressKey = `tv_${item.id}_s${selectedSeason}e${episode}`;
     const playerRect = playerWrapRef.current?.getBoundingClientRect?.();
@@ -900,13 +912,16 @@ const [details, setDetails] = useState(null);
       previousAction: prevEp ? () => playEpisode(prevEp) : null,
       updatedAt: Date.now(),
     });
-  }, [playing, selectedEp, selectedSeason, pipOpen, downloadResolutionActive, isAsync, resolvedPlayerUrl, playerSource, webviewLoading, item.id, title, onPlaybackSession, nextEp, prevEp, playEpisode]);
+  }, [anime.url, playing, selectedEp, selectedSeason, pipOpen, downloadResolutionActive, isAsync, resolvedPlayerUrl, playerSource, webviewLoading, item.id, title, onPlaybackSession, nextEp, prevEp, playEpisode]);
 
   const currentEpWatched = currentProgressKey
     ? !!watched?.[currentProgressKey]
     : false;
 
     const viewModel = { ambientColor, autoplayCountdown, autoplayNextLayout, blockedAlltime, blockedSession, cancelAutoplay, closeDownload, currentEpDownload, currentEpWatched, currentProgressKey, currentSeasonEpisodes, d, displayEpisodeCount, displayGenres, displayOverview, displayScore, displaySeasonCount, downloadResolutionActive, downloadTarget, downloaderFolder, downloadsByEpisodeKey, dubMode, durationRef, epMenu, episodeGroupCurrentEpisodes, getBlockedDomains, handleFailoverNextSource, handleManualSkip, handleSetDownloaderFolder, interceptedSubs, isAnime, isAsync, isSaved, isSeasonWatched, item, loadingSeason, m3u8Context, m3u8Url, markSeasonUnwatched, markSeasonWatched, mediaName, menuPos, nextEp, onBack, onDownloadStarted, onGoToDownloads, onMarkUnwatched, onMarkWatched, onOpenMiniPlayer, onSave: handleLibrarySave, onSettings, openDownloadFromPlayer, pendingEpToPlay, pipOpen, pipUrlRef, playEpisode, playNow, playerAccentColor, playerControlsVisible, playerEp, playerFullscreen, playerSource, playerSubLang, playerWrapRef, playing, prevEp, progress, rating, resolveError, resolvedPlayerUrl, resolvedPlayerUrlRef, resolvingUrl, resolvingUrlRef, restricted, resumeTime, revealPlayerControls, saveProgress, seasonData, seasonMenu, seasonWatchedMap, seasons, selectPlayerSource, selectedEp, selectedSeason, setDubMode, setEpMenu, setInterceptedSubs, setM3u8Url, setMenuPos, setPlayerSource, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setSeasonMenu, setSelectedSeason, setShowBlockedModal, setShowDownload, setShowResumePrompt, setShowSourceMenu, setShowTrailer, setVoiceBoost, showBlockedModal, showDownload, showFailoverPrompt, showResumePrompt, showSourceMenu, showTrailer, skipPrompt, skipTimings, sourceHealth, sourceRef, startEpisodeDownload, startPlayingEp, startSeasonDownload, supportsProgress, switchingToMiniPlayerRef, title, trailerCandidates, trailerLoading, voiceBoost, watched, webviewLoading, webviewRef };
+    viewModel.anime = anime;
+    viewModel.getPlaybackUrl = getPlaybackUrl;
+    viewModel.isAnime = isAnime;
     viewModel.cast = cast;
     viewModel.keyCrew = keyCrew;
     viewModel.creditsLoading = creditsLoading;

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { renderChangelog } from "../features/updates/changelog";
+import ReleaseNotesButton from "../features/releaseNotes/ReleaseNotesButton";
 
 // ── Inline markdown + GitHub formatter ──────────────────────────────
 // Handles: ~~strike~~, **bold**, *italic*, _italic_, `code`,
@@ -264,36 +264,7 @@ export default function UpdateModal({
           </div>
         </div>
 
-        {/* ── Changelog ── */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "20px 28px" }}>
-          {changelog ? (
-            <>
-              <div
-                style={{
-                  fontSize: 11,
-                  fontWeight: 700,
-                  letterSpacing: 1.5,
-                  color: "var(--text3)",
-                  textTransform: "uppercase",
-                  marginBottom: 12,
-                }}
-              >
-                What's New
-              </div>
-              <div>{renderChangelog(changelog)}</div>
-            </>
-          ) : (
-            <div
-              style={{
-                fontSize: 13,
-                color: "var(--text3)",
-                fontStyle: "italic",
-              }}
-            >
-              No changelog available.
-            </div>
-          )}
-        </div>
+        <div style={{flex:1,overflowY:'auto',padding:'20px 28px'}}><ReleaseNotesButton platform="desktop" channel={updateInfo.channel==='preview'?'preview':'stable'} version={latest} notes={changelog}/></div>
 
         {/* ── Footer ── */}
         <div

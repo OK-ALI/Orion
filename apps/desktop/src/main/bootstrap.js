@@ -50,6 +50,7 @@ app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 // ── Sub-modules ──────────────────────────────────────────────────────────────
 const blockStats = require("./ipc/blockStatsIpc");
 const storageIpc = require("./ipc/storageIpc");
+const feedbackIpc = require("./feedback/ipc");
 const downloadsIpc = require("./downloader/ipc");
 const subtitlesIpc = require("./subtitles/ipc");
 const allmangaIpc = require("./player/allmanga/ipc");
@@ -459,6 +460,7 @@ function createWindow() {
 
 // ── Register all IPC modules ──────────────────────────────────────────────────
 storageIpc.register();
+feedbackIpc.register(getMainWindow);
 googleAuthIpc.register();
 portableProfileIpc.register({ driveRequest: googleAuthIpc.googleDriveRequest, getGoogleProfile: googleAuthIpc.getStoredGoogleProfile });
 downloadsIpc.register(getMainWindow, {

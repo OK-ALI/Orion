@@ -71,6 +71,8 @@ import { beginDownloadSourceScope, restoreDownloadSource } from "../../player/se
 import { initialDownloadSource } from "../../player/services/downloadSourceRecovery";
 import { useDownloadSourceRecovery } from "../../player/hooks/useDownloadSourceRecovery";
 import { useStreamCapture } from "../../player/hooks/useStreamCapture";
+import { useDesktopAnime } from '../../anime/hooks/useDesktopAnime';
+import { isDesktopAnimeSource, getAnimePreference } from '../../anime/services/animePreferences';
 import { getPreferredSource } from "../../player/services/sourceAffinity";
 
 export function useMovieController({
@@ -115,11 +117,11 @@ const [details, setDetails] = useState(null);
   const [captureSessionId, setCaptureSessionId] = useState(null);
   const [interceptedSubs, setInterceptedSubs] = useState([]);
   const [playerSource, setPlayerSource] = useState(
-    () => getPreferredSource("movie", item.id),
+    () => (isAnimeContent(item) ? getAnimePreference("movie", item.id).sourceId : getPreferredSource("movie", item.id)),
   );
   const affinitySourceRef = useRef(playerSource);
   useEffect(() => {
-    const preferred = getPreferredSource("movie", item.id);
+    const preferred = (isAnimeContent(item) ? getAnimePreference("movie", item.id).sourceId : getPreferredSource("movie", item.id));
     affinitySourceRef.current = preferred;
     setPlayerSource(preferred);
   }, [item.id]);
@@ -217,6 +219,11 @@ const [details, setDetails] = useState(null);
   const ratingCountry = useMemo(() => getRatingCountry(storage), []);
   const restricted = isRestricted(rating.minAge, ageLimitSetting);
 
+  const lastKnownTimeRef = useRef(0);
+  const anime = useDesktopAnime({ item, detail: details, type: 'movie', isAnime, sourceId: playerSource,
+    setSourceId: setPlayerSource, variant: dubMode, setVariant: setDubMode, playing, apiKey,
+    affinitySourceRef, playbackIntentRef, lastKnownTimeRef, initialSeekDoneRef,  });
+  const getPlaybackUrl = (...args) => isDesktopAnimeSource(args[0]) ? anime.url : getDesktopSourceUrl(...args);
   const progressKey = `movie_${item.id}`;
   const pct = progress[progressKey] || 0;
   const isWatched = !!watched?.[progressKey];
@@ -242,8 +249,11 @@ const [details, setDetails] = useState(null);
     if (!playing || pipOpen || downloadResolutionActive) return;
     const url = sourceIsAsync(playerSource)
       ? resolvedPlayerUrl
-      : getDesktopSourceUrl(playerSource, "movie", { tmdbId: item.id, imdbId: d.imdb_id }, null, null, getSourceResumeParams(playerSource, storage.get("dlTime_" + progressKey), "movie"), playerAccentColor, playerSubLang);
-    if (!url) return;
+      : getPlaybackUrl(playerSource, "movie", { tmdbId: item.id, imdbId: d.imdb_id }, null, null, getSourceResumeParams(playerSource, storage.get("dlTime_" + progressKey), "movie"), playerAccentColor, playerSubLang);
+    if (!url || url === "about:blank") {
+      if (anime.active) onPlaybackSession?.({animeIdentityPending:true,sourceId:playerSource,mediaType:'movie',mediaId:item.id});
+      return;
+    }
     const playerRect = playerWrapRef.current?.getBoundingClientRect?.();
     onPlaybackSession?.({
       id: `movie:${item.id}:${playerSource}`,
@@ -265,7 +275,7 @@ const [details, setDetails] = useState(null);
       currentTime: Number(storage.get("dlTime_" + progressKey)) || 0,
       updatedAt: Date.now(),
     });
-  }, [playing, pipOpen, downloadResolutionActive, resolvedPlayerUrl, playerSource, webviewLoading, item.id, title, onPlaybackSession]);
+  }, [anime.url, playing, pipOpen, downloadResolutionActive, resolvedPlayerUrl, playerSource, webviewLoading, item.id, title, onPlaybackSession]);
 
   const { watchedSecs, totalSecs, displayPct, progressLabel } = useMemo(() => {
     const watchedSecs = storage.get("dlTime_" + progressKey) || 0;
@@ -302,7 +312,7 @@ const [details, setDetails] = useState(null);
   // Ref to prevent double-marking
   const autoMarkedRef = useRef(false);
   // Tracks last known playback position, used to detect resolution-change resets
-  const lastKnownTimeRef = useRef(0);
+
   // Timestamp until which we ignore reset detection (post-seekback cooldown)
   const seekBackCooldownRef = useRef(0);
 
@@ -428,13 +438,13 @@ const [details, setDetails] = useState(null);
   }, [item.id, isAnime]);
 
   useEffect(() => {
-    const normalized = normalizeSelectableSourceId(playerSource, { mediaType: "movie" });
+    const normalized = normalizeSelectableSourceId(playerSource, { mediaType: "movie", anime: isAnime });
     if (normalized !== playerSource) setPlayerSource(normalized);
-  }, [downloadTarget, downloadResolutionError, playerSource]);
+  }, [downloadTarget, downloadResolutionError, playerSource, isAnime]);
 
   const selectPlayerSource = useCallback((sourceId) => {
     if (downloadResolutionActive) return false;
-    const next = normalizeSelectableSourceId(sourceId, { mediaType: "movie" });
+    const next = normalizeSelectableSourceId(sourceId, { mediaType: "movie", anime: isAnime });
     if (next === playerSource) return false;
     const verifiedPosition = Math.max(
       0,
@@ -444,12 +454,13 @@ const [details, setDetails] = useState(null);
     );
     playbackIntentRef.current = createStartPlaybackIntent({ time: verifiedPosition });
     initialSeekDoneRef.current = false;
+    anime.choose(next);
     affinitySourceRef.current = next;
     setPlayerSource(next);
     setDownloadTarget(null);
     setDownloadResolutionError("");
     return true;
-  }, [downloadResolutionActive, playerSource, progressKey]);
+  }, [downloadResolutionActive, playerSource, progressKey, isAnime, anime.choose]);
 
   // Resolve AllManga movie URL via main-process IPC
   useEffect(() => {
@@ -595,7 +606,7 @@ const [details, setDetails] = useState(null);
   }, []);
 
     const { handleFailoverNextSource, handlePlay, startMovieDownloadResolution, startMoviePlayback, voiceBoostState } = useMovieWebview({
-    affinitySourceRef,
+    anime, affinitySourceRef,
     autoMarkedRef, autoplayDoneRef, d, downloadResolutionActive, dubMode, failoverTimeoutRef, initialSeekDoneRef, playbackIntentRef, isWatched, item, lastKnownTimeRef, loading, onHistory, onMarkWatchedRef, onPlay, pipUrlRef, pipWebContentsIdRef, playerSource, playerWrapRef, playing, progressKey, progressViaFrames, resolvedPlayerUrlRef, resolvingUrlRef, saveProgress, saveProgressRef, seekBackCooldownRef, setInterceptedSubs, setM3u8Url, setPipOpen, setPlayerFullscreen, setPlayerSource, setPlaying, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setResumeTime, setShowFailoverPrompt, setShowResumePrompt, setWebviewLoading, switchingToMiniPlayerRef, voiceBoost, watchedThreshold, webviewLoading, webviewRef
   });
 
@@ -655,7 +666,7 @@ const [details, setDetails] = useState(null);
     setDownloadResolutionError("");
     setVerifiedDownloadCandidateId("");
     setDownloadTarget(null);
-  }, [downloadTarget, playerSource]);
+  }, [downloadTarget, playerSource, isAnime]);
 
   const failDownloadResolution = useCallback((message) => {
     if (downloadTarget) setPlayerSource(restoreDownloadSource(downloadRecoveryRef.current, playerSource));
@@ -757,6 +768,9 @@ const [details, setDetails] = useState(null);
   };
 
     const viewModel = { ambientColor, blockedAlltime, blockedSession, closeDownload, collection, d, displayGenres, downloadResolutionActive, downloadTarget, displayOverview, displayPct, displayScore, downloaderFolder, dubMode, formatResumeTime, getBlockedDomains, handleFailoverNextSource, handlePlay, handleSetDownloaderFolder, hasProgress, interceptedSubs, isSaved, isSavedItem, isUnreleased, isWatched, item, m3u8Context, m3u8Url, mediaName, menuPos, movieDownload, onBack, onDownloadStarted, openDownload, openDownloadFromPlayer, onGoToDownloads, onMarkUnwatched, onMarkWatched, onOpenMiniPlayer, onSave: handleLibrarySave, onSelect, onSettings, pipOpen, pipUrlRef, playerAccentColor, playerControlsVisible, playerFullscreen, playerSource, playerSubLang, playerWrapRef, playing, progress, progressKey, progressLabel, rating, resolveError, resolvedPlayerUrl, resolvedPlayerUrlRef, resolvingUrl, resolvingUrlRef, restricted, resumeTime, revealPlayerControls, saveProgress, selectPlayerSource, setDubMode, setInterceptedSubs, setM3u8Url, setMenuPos, setPlayerSource, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setShowBlockedModal, setShowDownload, setShowResumePrompt, setShowSourceMenu, setShowTrailer, setVoiceBoost, showBlockedModal, showDownload, showFailoverPrompt, showResumePrompt, showSourceMenu, showTrailer, sourceRef, startMoviePlayback, switchingToMiniPlayerRef, title, trailerCandidates, trailerLoading, voiceBoost, watched, webviewLoading, webviewRef };
+    viewModel.anime = anime;
+    viewModel.getPlaybackUrl = getPlaybackUrl;
+    viewModel.isAnime = isAnime;
     viewModel.cast = cast;
     viewModel.keyCrew = keyCrew;
     viewModel.creditsLoading = creditsLoading;

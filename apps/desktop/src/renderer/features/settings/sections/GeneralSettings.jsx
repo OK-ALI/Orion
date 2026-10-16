@@ -1,5 +1,6 @@
 import { FREQUENCY_OPTIONS } from "../settingsConstants";
 import { useEffect, useRef, useState, useCallback } from "react";
+import ReleaseNotesButton from '../../releaseNotes/ReleaseNotesButton';
 import UpdateModal from "../../../components/UpdateModal";
 import { storage, STORAGE_KEYS, isElectron } from "../../../services/settingsStore";
 import { checkForUpdates } from "../../../shared/utils/updates";
@@ -134,6 +135,7 @@ export function VersionSection() {
         </div>
       </div>
 
+      <ReleaseNotesButton platform="desktop" channel={channel} version={currentVersion} />
       {showUpdateModal && result?.hasUpdate && (
         <UpdateModal updateInfo={result} onClose={() => setShowUpdateModal(false)} />
       )}

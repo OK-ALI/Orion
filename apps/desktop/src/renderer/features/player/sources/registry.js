@@ -73,6 +73,11 @@ export const DESKTOP_PLAYER_SOURCES = Object.freeze(orderDesktopSources(
 
 // Compatibility aliases used throughout the existing Desktop renderer.
 export const PLAYER_SOURCES = DESKTOP_PLAYER_SOURCES;
+// Separate eligibility boundary: never add Anime to General failover/download lists.
+export const DESKTOP_ANIME_SOURCES = Object.freeze(SHARED_PLAYER_SOURCES.filter(source =>
+  ['aniembed', 'anilink'].includes(source.id)).map(source => Object.freeze({ ...source,
+    supportsDownloads: false, routingMode: 'manual-only', startupTimeoutMs: source.id === 'anilink' ? 60000 : 30000 })));
+export const isDesktopAnimeSource = id => DESKTOP_ANIME_SOURCES.some(source => source.id === id);
 
 export const DESKTOP_DEFAULT_CINEMA_SOURCE_ID =
   DESKTOP_PLAYER_SOURCES.find((source) => source.id === "vixsrc")?.id
@@ -102,7 +107,7 @@ export function getDesktopDownloadSources(mediaType) {
 }
 
 export function getDesktopSource(sourceId) {
-  const sources = getEffectiveDesktopPlayerSources();
+  const sources = [...getEffectiveDesktopPlayerSources(), ...DESKTOP_ANIME_SOURCES];
   return sources.find((source) => source.id === sourceId)
     ?? sources.find((source) => source.id === DESKTOP_DEFAULT_CINEMA_SOURCE_ID)
     ?? DESKTOP_PLAYER_SOURCES[0]
@@ -112,7 +117,7 @@ export function getDesktopSource(sourceId) {
 export const getSource = getDesktopSource;
 
 export function sourceStartupTimeoutMs(sourceId) {
-  return DESKTOP_PLAYER_SOURCES.find(source => source.id === sourceId)?.startupTimeoutMs ?? 15000;
+  return [...DESKTOP_PLAYER_SOURCES, ...DESKTOP_ANIME_SOURCES].find(source => source.id === sourceId)?.startupTimeoutMs ?? 15000;
 }
 
 // General providers use events first; missing events fall back to the owned guest frames.
@@ -132,6 +137,7 @@ export function normalizeDesktopSelectableSourceId(sourceId, { mediaType = null 
 
 export function normalizeSelectableSourceId(sourceId, options = {}) {
   const mediaType = options?.mediaType ?? (options?.anime ? "tv" : null);
+  if (options.anime && isDesktopAnimeSource(sourceId)) return sourceId;
   return normalizeDesktopSelectableSourceId(sourceId, { mediaType });
 }
 

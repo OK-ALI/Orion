@@ -20,6 +20,8 @@ import "@fontsource/space-grotesk/latin-500.css";
 import "@fontsource/space-grotesk/latin-600.css";
 import "@fontsource/space-grotesk/latin-700.css";
 import App from "./app/App";
+import WelcomeGate from './app/welcome/WelcomeGate';
+import {snapshotWelcomeAudience} from './app/welcome/welcomeState';
 import { MusicProvider } from "./features/music/context/MusicProvider";
 import StartupIntro from "./app/startup/StartupIntro";
 import { applyStoredAppearance } from "./app/startup/applyStartupAppearance";
@@ -27,6 +29,8 @@ import "./styles/tokens.css";
 import "./styles/global.css";
 import "./styles/components.css";
 
+// Capture before authentication, cloud restoration or default preference writes.
+const welcomeAudience = snapshotWelcomeAudience();
 const startupAppearance = applyStoredAppearance();
 
 function OrionRoot() {
@@ -34,15 +38,15 @@ function OrionRoot() {
   const finishStartup = useCallback(() => setShowStartup(false), []);
 
   return (
-    <MusicProvider>
-      <App />
+    <>
+      <WelcomeGate audience={welcomeAudience}><MusicProvider><App /></MusicProvider></WelcomeGate>
       {showStartup && (
         <StartupIntro
           reducedMotion={startupAppearance.reducedMotion}
           onComplete={finishStartup}
         />
       )}
-    </MusicProvider>
+    </>
   );
 }
 

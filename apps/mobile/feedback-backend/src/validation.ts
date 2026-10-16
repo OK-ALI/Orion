@@ -1,5 +1,5 @@
 export const MAX_BODY = 1_100_000;
-export const AREAS = ['Home','Glimpse','Discovery','Search','Movies','TV','Anime','Media Details','Player','Downloads','Library','Orion Connect','Account','Settings','Update','Other'] as const;
+export const AREAS = ['Home','Glimpse','Discovery','Search','Movies','TV','Anime','Media Details','Player','Downloads','Library','Orion Connect','Account','Settings','Update','Music Planet','Other'] as const;
 export interface Submission {
   schema: 1; submittedAt: number; requestId: string; clientId: string; type: 'problem' | 'idea' | 'general' | 'followup';
   area: string; subject: string; message: string; usefulness?: string; severity?: string; replyEmail?: string;
@@ -39,7 +39,7 @@ export function validateSubmission(value: unknown): Submission {
   if (!Number.isSafeInteger(value.submittedAt) || Number(value.submittedAt) > Date.now() + 300_000) throw new Error('INVALID');
   if (Number(value.submittedAt) < Date.now() - 6*86_400_000) throw new Error('EXPIRED');
   const result: Submission = {schema:1,submittedAt:Number(value.submittedAt),requestId:String(value.requestId),clientId:String(value.clientId),type:value.type as Submission['type'],area:String(value.area),subject:text(value.subject,120,true)!,message:text(value.message,6000,true)!,version:text(value.version,32,true)!,platform:text(value.platform,20,true)!};
-  if (!/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/.test(result.version) || !['android','ios','web'].includes(result.platform) || /[\r\n]/.test(result.subject)) throw new Error('INVALID');
+  if (!/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/.test(result.version) || !['android','ios','web','windows'].includes(result.platform) || /[\r\n]/.test(result.subject)) throw new Error('INVALID');
   if (value.severity !== undefined) { if (result.type !== 'problem' || !['Minor','Annoying','Blocking'].includes(String(value.severity))) throw new Error('INVALID'); result.severity = String(value.severity); }
   if (result.type === 'problem' && !result.severity) throw new Error('INVALID');
   if (value.usefulness !== undefined) result.usefulness = text(value.usefulness,3000);

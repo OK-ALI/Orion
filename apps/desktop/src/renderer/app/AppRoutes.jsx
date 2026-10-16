@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import ErrorBoundary from "../components/common/ErrorBoundary";
 
+const FeedbackPage = lazy(() => import('../features/feedback/FeedbackPage'));
 const MusicPlanet = lazy(() => import("../features/music/MusicPlanet"));
 const HomePage = lazy(() => import("../features/home/HomePage"));
 const DiscoverPage = lazy(() => import("../features/discover/DiscoverPage"));
@@ -67,7 +68,8 @@ export default function AppRoutes({ model }) {
       {page === "constellation" && (
         <ConstellationPage apiKey={apiKey} history={history} saved={savedList} offline={offline} onNavigate={navigate} />
       )}
-      {page.startsWith("music-") && (
+      {(page === "feedback" || page === "music-feedback") && <FeedbackPage onBack={navigateBack} initialError={selected?.feedbackStartError} />}
+      {page.startsWith("music-") && page !== "music-feedback" && (
         <MusicPlanet page={page} selected={selected} onNavigate={navigate} />
       )}
       {page === "movie" && selected && (

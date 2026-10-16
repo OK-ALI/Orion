@@ -19,12 +19,15 @@ export function useCinemaPlaybackEvidence({
   viewingKey = null,
   affinitySourceRef = null,
   recordAffinity = true,
+  onVerified = null,
   webviewRef,
   durationRef = null,
   lastKnownTimeRef,
   setWebviewLoading,
   setShowFailoverPrompt,
 }) {
+  const verifiedCallbackRef = useRef(onVerified);
+  verifiedCallbackRef.current = onVerified;
   const healthStartedAtRef = useRef(Date.now());
   const healthEvidenceRef = useRef({ lastTime: null, advances: 0, ready: false });
   const playerEventProgressRef = useRef(null);
@@ -50,6 +53,7 @@ export function useCinemaPlaybackEvidence({
     if (transition.becameReady) {
       const verifiedAt = Date.now();
       reportSourceHealth("ready");
+      if (recordAffinity) verifiedCallbackRef.current?.();
       if (recordAffinity && affinitySourceRef?.current === sourceId) {
         rememberSourceAffinity(viewingKeyRef.current, sourceId, verifiedAt);
       }
@@ -82,6 +86,7 @@ export function useCinemaPlaybackEvidence({
     if (!webview) return undefined;
     const handlePlayerEvent = (event) => {
       if (event?.channel !== "orion-player-event") return;
+      if (sourceId === 'anilink' && event.args?.[0]?.ownerUrl !== webview.getAttribute?.('src')) return;
       const progress = normalizePlayerEventProgress(event.args?.[0]);
       if (!progress) return;
       playerEventProgressRef.current = progress;

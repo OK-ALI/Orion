@@ -1,0 +1,11 @@
+module.exports=({ipcRenderer})=>({
+  feedbackState:()=>ipcRenderer.invoke("feedback:state"),
+  feedbackBegin:context=>ipcRenderer.invoke("feedback:begin",context),
+  feedbackSaveDraft:draft=>ipcRenderer.invoke("feedback:draft",draft),
+  feedbackDiscard:()=>ipcRenderer.invoke("feedback:discard"),
+  feedbackPreview:()=>ipcRenderer.invoke("feedback:preview"),
+  feedbackSend:()=>ipcRenderer.invoke("feedback:send"),
+  feedbackFollowup:id=>ipcRenderer.invoke("feedback:followup",id),
+  feedbackChooseScreenshot:()=>ipcRenderer.invoke("feedback:screenshot:choose"),
+  feedbackRemoveScreenshot:()=>ipcRenderer.invoke("feedback:screenshot:remove"),
+});

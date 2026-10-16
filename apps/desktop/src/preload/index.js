@@ -7,6 +7,7 @@ const electronApi = {
   ...require("./api/player")(dependencies),
   ...require("./api/subtitles")(dependencies),
   ...require("./api/storage")(dependencies),
+  ...require("./api/feedback")(dependencies),
   ...require("./api/updates")(dependencies),
   ...require("./api/tray")(dependencies),
   ...require("./api/music")(dependencies),
