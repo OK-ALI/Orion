@@ -59,11 +59,11 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
       await page.locator('.sidebar').hover();await page.locator('.sidebar-item').filter({hasText:/^Settings$/}).click();
       const desktopNotes=page.getByRole('button',{name:/View Release Notes/});await desktopNotes.click();
       await expect(page.getByRole('dialog').locator('.eyebrow')).toHaveText('Orion Desktop 4.0.0');await page.keyboard.press('Escape');await expect(desktopNotes).toBeFocused();
-      await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Enter Music Planet',exact:true}).click();await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();
+      await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Enter Music Planet',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();
       await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Feedback Center',exact:true}).click();await expect(page.getByRole('heading',{name:'Feedback Center',exact:true})).toBeVisible();await expect(page.locator('.app-shell')).toHaveClass(/music-world/);await assertBackClear();
       for(const r of await bounds('.feedback-page,.feedback-card,.feedback-page-header button')){expect(r.left).toBeGreaterThanOrEqual(-1);expect(r.right).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth)+1);}
       const musicCapture=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(testInfo.outputPath(scenario.name+'-music-feedback-native.png'),Buffer.from(musicCapture,'base64'));
-      await page.getByRole('button',{name:'Back',exact:true}).last().click();await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Return to Cinema',exact:true}).click();
+      await page.getByRole('button',{name:'Back',exact:true}).last().click();await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Return to Cinema',exact:true}).focus();await page.keyboard.press('Enter');
       evidence.cases.push({name:scenario.name,status:'PASS',observed:'All three forms fit without horizontal clipping; diagnostic dialog stays within viewport; focus traps/restores; offline Mobile notes scroll independently with fixed heading/close.'});
     }
     expect(evidence.pageErrors).toHaveLength(0);

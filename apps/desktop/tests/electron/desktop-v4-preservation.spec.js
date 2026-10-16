@@ -1,0 +1,25 @@
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {test,expect,_electron:electron}=require('@playwright/test');
+const desktop=path.resolve(__dirname,'../..');
+test('signed v4 additions preserve representative navigation and read-only system controls',async({},testInfo)=>{
+ test.setTimeout(90000);const profile=fs.mkdtempSync(path.join(os.tmpdir(),'orion-v4-preservation-'));
+ const report={scope:'Real production components in an isolated offline-sign-in profile; no personal preferences, network adapters, cloud data or download tasks changed',cases:[],pageErrors:[]};let app,page;
+ async function nav(label){await page.locator('.sidebar').hover();await page.locator('.sidebar-item').filter({hasText:new RegExp('^'+label+'$')}).click();}
+ async function capture(name){const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(testInfo.outputPath(name+'.png'),Buffer.from(png,'base64'));}
+ try{
+  app=await electron.launch({...(process.env.ORION_QUALIFICATION_EXE?{executablePath:process.env.ORION_QUALIFICATION_EXE}:{}),args:[...(process.env.ORION_QUALIFICATION_EXE?[]:[desktop]),'--orion-electron-test','--user-data-dir='+profile],timeout:30000});page=await app.firstWindow();
+  expect(path.resolve(await app.evaluate(({app})=>app.getPath('userData')))).toBe(path.resolve(profile));page.on('pageerror',e=>report.pageErrors.push(e.name));
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>{w.webContents.setBackgroundThrottling(false);w.showInactive();}));
+  await page.waitForFunction(()=>!!window.electron?.getAppVersion);await page.evaluate(()=>{localStorage.setItem('orion.desktop.welcome.major.v1',JSON.stringify({schema:1,major:4}));localStorage.setItem('orion_google_auth_skipped','true');localStorage.setItem('orion.sidebar.cinema.mode','pinned');});await page.reload();
+  await page.locator('main').waitFor();await expect(page.locator('.sidebar-item').filter({hasText:/^Home$/})).toHaveClass(/active/);await expect(page.locator('.sidebar').getByText('Glimpse',{exact:true})).toHaveCount(0);
+  report.cases.push({name:'Home startup and Mobile-only Glimpse boundary',status:'PASS'});
+  await nav('Discover');await expect(page.getByRole('heading',{name:'Choose your orbit',exact:true})).toBeVisible();await capture('discovery');report.cases.push({name:'Discovery',status:'PASS'});
+  await nav('My Library');await expect(page.getByRole('heading',{name:'My Library',exact:true})).toBeVisible();await expect(page.getByRole('tab',{name:/Downloads/})).toBeVisible();report.cases.push({name:'Library',status:'PASS'});
+  await nav('Downloads');await expect(page.getByRole('heading',{name:'Downloads',exact:true})).toBeVisible();await expect(page.getByRole('heading',{name:'No downloads yet',exact:true})).toBeVisible();expect(await page.evaluate(()=>window.electron.getDownloads())).toEqual([]);report.cases.push({name:'Downloads empty-state and unchanged isolated queue',status:'PASS'});
+  await nav('Settings');await expect(page.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();await page.getByText('Account',{exact:true}).last().scrollIntoViewIfNeeded();await expect(page.getByRole('button',{name:'Continue with Google',exact:true})).toBeVisible();await capture('account-offline');report.cases.push({name:'Settings Account entry with offline sign-in',status:'PASS',limit:'Authenticated sync not exercised'});
+  await nav('Orion Connect');const dialog=page.getByRole('dialog',{name:'Orion Smart Connect',exact:true});await expect(dialog).toBeVisible();await expect(dialog.getByRole('heading',{name:'Orion Smart Connect',exact:true})).toBeVisible();await capture('connect');await dialog.getByRole('button',{name:'Close Smart Connect',exact:true}).click();await expect(dialog).toHaveCount(0);report.cases.push({name:'Connect open/close',status:'PASS',limit:'No real companion pairing exercised'});
+  await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Enter Music Planet',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();await nav('Music Settings');await expect(page.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();await expect(page.locator('.app-shell')).toHaveClass(/music-world/);report.cases.push({name:'Music Planet and Settings remain in their world',status:'PASS'});
+  await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Return to Cinema',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.locator('.app-shell')).not.toHaveClass(/music-world/);expect(report.pageErrors).toEqual([]);report.cases.push({name:'Return to Cinema and no renderer exceptions',status:'PASS'});
+ }catch(error){report.failed=error.message.slice(0,500);if(page)await capture('failure').catch(()=>{});throw error;}
+ finally{fs.writeFileSync(testInfo.outputPath('preservation.json'),JSON.stringify(report,null,2));await app?.close();}
+});

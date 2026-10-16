@@ -13,9 +13,12 @@ export function useDesktopAnime({ item, detail, type, isAnime, sourceId, setSour
   const initialized = useRef(null);
   const diagnostics = useRef([]);
   const animeSource = isAnime && isDesktopAnimeSource(sourceId);
-  const key = [item.id,type,season,episode,sourceId,variant,attempt,playing].join(':');
+  // Public catalog verification is shared by the two Anime adapters. Provider changes
+  // renew only the playback owner, avoiding duplicate relation lookups for this episode.
+  const key = [item.id,type,season,episode,animeSource ? 'anime' : sourceId,variant,attempt,playing].join(':');
+  const ownerKey = key + ':' + sourceId;
   const session = useRef(null);
-  if (session.current?.key !== key) session.current = { key, id: crypto.randomUUID() };
+  if (session.current?.key !== ownerKey) session.current = { key: ownerKey, id: crypto.randomUUID() };
   const current = useRef(key); current.current = key;
   useLayoutEffect(() => {
     if (!isAnime || initialized.current === type + ':' + item.id) return;
