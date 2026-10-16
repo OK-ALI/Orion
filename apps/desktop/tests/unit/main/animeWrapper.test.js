@@ -27,3 +27,17 @@ test('AniLink relay rejects foreign frames, stale ownership and mismatched episo
   assert.equal(sent.length,0);fire(valid);assert.equal(sent.length,1);assert.equal(sent[0].payload.currentTime,40);assert.equal(sent[0].payload.ownerUrl,location.href);
   frame.src=target.replace('/7?','/8?');fire(valid);assert.equal(sent.length,1);
 });
+
+test('AniLink failures retain exact frame ownership and never relay raw provider payloads',()=>{
+  const listeners={},sent=[],contentWindow={},frame={isConnected:true,src:target,contentWindow},location=wrapper();
+  const scope={require:id=>id==='electron'?{ipcRenderer:{sendToHost:(channel,payload)=>sent.push({channel,payload})}}:null,
+    location,URL,document:{getElementById:()=>frame,querySelectorAll:()=>[frame]},addEventListener:(name,fn)=>(listeners[name]??=[]).push(fn)};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../../src/preload/playerWebviewPreload.js'),'utf8'),scope);
+  const fire=e=>listeners.message.forEach(fn=>fn(e));
+  const event={origin:'https://anilink.cc',source:contentWindow,data:{type:'anilink-player:error',payload:{message:'untrusted-private-text',url:'https://private.invalid/token'}}};
+  for(const bad of [{...event,source:{}},{...event,origin:'https://evil.test'},{...event,data:{...event.data,payload:{episodeNumber:8}}},{...event,data:{...event.data,payload:{variant:'dub'}}}])fire(bad);
+  assert.equal(sent.length,0);fire(event);assert.equal(sent.length,1);
+  assert.deepEqual(Object.keys(sent[0].payload).sort(),['capturedAt','errorCode','event','ownerUrl']);
+  assert.equal(sent[0].payload.errorCode,'provider-unavailable');assert.equal(sent[0].payload.ownerUrl,location.href);
+  assert.ok(!JSON.stringify(sent).includes('private'));frame.src=target.replace('/7?','/8?');fire(event);assert.equal(sent.length,1);
+});

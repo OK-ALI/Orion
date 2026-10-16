@@ -151,7 +151,7 @@ export default function MoviePlayer({ model }) {
                 }}
               >
                 <span style={{ fontSize: 13, color: "var(--text2)" }}>
-                  Source taking too long to load.
+                  {playerSource === 'anilink' ? 'This source could not play the video.' : 'Source taking too long to load.'}
                 </span>
                 <button
                   className="btn btn-primary btn-sm"

@@ -81,7 +81,14 @@ function sanitizeAniLinkEvent(event) {
   const identity = /^\/watch\/([1-9]\d*)\/([1-9]\d*)$/.exec(target.pathname);
   const data = event.data, payload = data?.payload;
   if (!identity || !data || typeof data !== 'object' || Array.isArray(data) || !payload || typeof payload !== 'object'
-    || Array.isArray(payload) || Object.keys(payload).length > 32 || !/^anilink-player:(play|pause|progress|ended)$/.test(data.type)) return null;
+    || Array.isArray(payload) || Object.keys(payload).length > 32 || !/^anilink-player:(play|pause|progress|ended|error)$/.test(data.type)) return null;
+  if (data.type === 'anilink-player:error') {
+    if (payload.anilistId !== undefined && (!Number.isSafeInteger(payload.anilistId) || String(payload.anilistId) !== identity[1])
+      || payload.episodeNumber !== undefined && (!Number.isSafeInteger(payload.episodeNumber) || String(payload.episodeNumber) !== identity[2])
+      || payload.variant !== undefined && payload.variant !== target.searchParams.get('variant')) return null;
+    // Provider text is untrusted and may contain URLs or private data. Relay a fixed code only.
+    return { event: 'error', errorCode: 'provider-unavailable', ownerUrl: globalThis.location.href, capturedAt: Date.now() };
+  }
   if (!Number.isSafeInteger(payload.anilistId) || String(payload.anilistId) !== identity[1]
     || !Number.isSafeInteger(payload.episodeNumber) || String(payload.episodeNumber) !== identity[2]
     || payload.variant !== target.searchParams.get('variant') || !Number.isFinite(payload.position) || payload.position < 0

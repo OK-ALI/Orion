@@ -69,6 +69,14 @@ describe("Desktop General provider policy", () => {
 
 for (const [label, Player] of [["Movie", MoviePlayer], ["TV", TVPlayerCore]]) {
   describe(label + " existing Player source controls", () => {
+    it('keeps the original General slow-source message and gives AniLink a truthful failure prompt', () => {
+      const state = model('vixsrc');state.showFailoverPrompt=true;
+      const view=render(<Player model={state} />);expect(screen.getByText('Source taking too long to load.')).toBeInTheDocument();
+      view.rerender(<Player model={{...state,playerSource:'anilink'}} />);
+      expect(screen.getByText('This source could not play the video.')).toBeInTheDocument();
+      expect(screen.queryByText('Source taking too long to load.')).not.toBeInTheDocument();
+    });
+
     it("uses short healthy-source copy and retains trouble and runtime-health presentation", () => {
       render(<Player model={model("vixsrc")} />);
       expect(screen.getByText("Reliable default")).toBeInTheDocument();

@@ -155,7 +155,7 @@ export default function TVPlayerCore({ model }) {
                       animation: "fadeIn 0.3s ease",
                     }}
                   >
-                    <span style={{ fontSize: "13px", color: "var(--text2)" }}>Source taking too long to load.</span>
+                    <span style={{ fontSize: "13px", color: "var(--text2)" }}>{playerSource === 'anilink' ? 'This source could not play the video.' : 'Source taking too long to load.'}</span>
                     <button
                       className="btn btn-primary btn-sm"
                       onClick={handleFailoverNextSource}

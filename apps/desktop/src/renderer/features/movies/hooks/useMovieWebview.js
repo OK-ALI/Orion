@@ -184,6 +184,7 @@ export function useMovieWebview(context) {
     let slowReported = false;
 
     const interval = setInterval(() => {
+      if (healthEvidenceRef.current.failed) return;
       const currentTime = lastKnownTimeRef.current;
       const now = Date.now();
 

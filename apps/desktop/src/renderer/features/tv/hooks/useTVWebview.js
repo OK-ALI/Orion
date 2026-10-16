@@ -128,6 +128,7 @@ export function useTVWebview(context) {
     setShowFailoverPrompt(false);
     clearTimeout(failoverTimeoutRef.current);
     failoverTimeoutRef.current = setTimeout(() => {
+      if (healthEvidenceRef.current.failed) return;
       // Saved or seeded continuity does not prove this source has started.
       if (!(healthEvidenceRef.current.lastTime > 0)) {
         reportSourceHealth("slow", "startup-timeout", `Playback has not advanced after ${startupTimeoutMs / 1000} seconds.`);
