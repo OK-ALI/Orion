@@ -2,7 +2,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {test,expect,_electron:electron}=require('@playwright/test');
 const desktop=path.resolve(__dirname,'../..');
 async function launch(profile){
-  const app=await electron.launch({args:[desktop,'--user-data-dir='+profile],timeout:30000});
+  const app=await electron.launch({...(process.env.ORION_QUALIFICATION_EXE?{executablePath:process.env.ORION_QUALIFICATION_EXE}:{}),args:[...(process.env.ORION_QUALIFICATION_EXE?[]:[desktop]),'--orion-electron-test','--user-data-dir='+profile],timeout:30000});
   const page=await app.firstWindow();await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>{w.webContents.setBackgroundThrottling(false);w.showInactive();}));
   await page.waitForFunction(()=>!!window.electron?.feedbackState);
   await page.evaluate(()=>{localStorage.setItem('orion.desktop.welcome.major.v1',JSON.stringify({schema:1,major:4}));localStorage.setItem('orion.sidebar.cinema.mode','pinned');localStorage.setItem('orion.sidebar.music.mode','pinned');localStorage.setItem('orion_google_auth_skipped','true');});
@@ -40,6 +40,8 @@ test('v4 Feedback drafts survive native encrypted restart; both-world utility an
     await page.screenshot({path:testInfo.outputPath('feedback-draft.png')});
     await app.close();({app,page}=await launch(profile));page.on('pageerror',()=>evidence.pageErrors++);
     await page.getByRole('button',{name:'Feedback Center',exact:true}).click();await expect(page.getByLabel('Title',{exact:true})).toHaveValue('Desktop draft restart check');
+    await expect(page.getByLabel('What happened?',{exact:true})).toHaveValue('A safe local-only report. This test does not send email.');
+    await page.getByLabel('What happened?',{exact:true}).fill('Edited safe draft after restart; no email sent.');
     await expect(page.getByLabel('Severity',{exact:true})).toHaveValue('Blocking');await expect(page.getByLabel('Reply email · optional',{exact:true})).toHaveValue('unfinished@');
     record('Draft restart','Encrypted draft including unfinished optional email survives a new Electron process');
     await page.getByRole('button',{name:'Back',exact:true}).last().click();

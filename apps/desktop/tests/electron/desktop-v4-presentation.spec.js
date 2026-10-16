@@ -6,7 +6,7 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
   const evidence={scope:'Isolated Electron production UI; no email submitted',cases:[],pageErrors:[]};let app,page;
   async function bounds(selector){return page.locator(selector).evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,overflow:node.scrollWidth-node.clientWidth};}));}
   try{
-    app=await electron.launch({args:[desktop,'--orion-electron-test','--user-data-dir='+profile],timeout:30000});page=await app.firstWindow();
+    app=await electron.launch({...(process.env.ORION_QUALIFICATION_EXE?{executablePath:process.env.ORION_QUALIFICATION_EXE}:{}),args:[...(process.env.ORION_QUALIFICATION_EXE?[]:[desktop]),'--orion-electron-test','--user-data-dir='+profile],timeout:30000});page=await app.firstWindow();
     expect(path.resolve(await app.evaluate(({app})=>app.getPath('userData')))).toBe(path.resolve(profile));
     page.on('pageerror',e=>evidence.pageErrors.push(e.name));
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>{w.webContents.setBackgroundThrottling(false);w.showInactive();}));

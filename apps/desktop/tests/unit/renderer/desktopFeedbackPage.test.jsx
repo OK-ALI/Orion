@@ -4,7 +4,7 @@ import {describe,it,expect,vi} from 'vitest';
 import FeedbackPage from '../../../src/renderer/features/feedback/FeedbackPage';
 import {distinctReportText,feedbackArea} from '../../../src/renderer/features/feedback/feedbackPresentation';
 const draft={type:'problem',area:'Settings',subject:'',message:'',usefulness:'',replyEmail:'',severity:'Annoying',includeDiagnostics:true,includePrevious:false,screenshot:null,frozen:false};
-function bridge(){let current={draft:{...draft},receipts:[],available:true};
+function bridge(initial={}){let current={draft:{...draft,...initial},receipts:[],available:true};
   const api={feedbackState:vi.fn(async()=>({ok:true,data:current})),feedbackSaveDraft:vi.fn(async input=>{current={...current,draft:{...current.draft,...input}};return {ok:true,data:current};}),
     feedbackPreview:vi.fn(async()=>({ok:true,data:{severity:current.draft.severity,diagnostics:{app:{version:'4.0.0',device:'Windows 11'},context:{area:'Settings',online:true,profile:'balanced',reducedMotion:false},events:[{code:'CONTROLLED_FAILURE'}]}}})),
     feedbackSend:vi.fn(async()=>{const sent={...current.draft,feedbackId:'ORN-FB-'+'A'.repeat(24),at:Date.now(),diagnosticsIncluded:true,screenshotIncluded:false};current={draft:null,receipts:[sent],available:true};return {ok:true,data:{...current,sent}};})};
@@ -35,6 +35,13 @@ describe('Desktop Feedback form (mocked transport)',()=>{
     const api=bridge();api.feedbackPreview.mockResolvedValue({ok:true,data:{included:false,severity:'Minor',diagnostics:{app:{version:'4.0.0',device:'Windows'},context:{area:'Settings'},events:[]}}});
     render(<FeedbackPage onBack={()=>{}}/>);await screen.findByLabelText('Title');fireEvent.click(screen.getByRole('button',{name:'View included information'}));
     expect(await screen.findByText('Diagnostics are turned off. These events will not be attached.')).toBeVisible();
+  });
+  it.each(['problem','idea','general'])('keeps a restored %s message label independent of saved content',async type=>{
+    bridge({type,message:'Saved report content',usefulness:type==='idea'?'Saved usefulness':''});render(<FeedbackPage onBack={()=>{}}/>);
+    const label=type==='problem'?'What happened?':type==='idea'?'Your idea':'Your message';
+    const input=await screen.findByLabelText(label,{exact:true});expect(input).toHaveAccessibleName(label);expect(input).toHaveValue('Saved report content');
+    fireEvent.change(input,{target:{value:'Edited report content'}});expect(input).toHaveValue('Edited report content');
+    if(type==='idea')expect(screen.getByLabelText('How would this help?',{exact:true})).toHaveValue('Saved usefulness');
   });
   it('normalizes equivalent report text and remembers both-world diagnostic areas',()=>{
     expect(distinctReportText('One  report','one report')).toBe('');expect(feedbackArea('music-settings')).toBe('Music Planet');expect(feedbackArea('tv')).toBe('TV');
