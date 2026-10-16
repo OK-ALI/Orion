@@ -14,11 +14,11 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
     await page.waitForFunction(()=>!!window.electron?.feedbackState);
     await page.evaluate(()=>{localStorage.setItem('orion.desktop.welcome.major.v1',JSON.stringify({schema:1,major:4}));localStorage.setItem('orion_google_auth_skipped','true');});
     for(const scenario of [
-      {name:'compact-light-large-text',width:1000,height:720,zoom:1.25,font:'lg',theme:'light',mode:'pinned',motion:1},
-      {name:'medium-dark-auto-rail',width:1280,height:800,zoom:1,font:'normal',theme:'dark',mode:'auto',motion:0},
-      {name:'large-amoled-auto-rail',width:1920,height:1080,zoom:1.15,font:'lg',theme:'amoled',mode:'auto',motion:1}
+      {name:'compact-light-large-text',width:1000,height:720,zoom:1.25,font:'lg',theme:'light',mode:'pinned',motion:1,profile:'efficiency'},
+      {name:'medium-dark-auto-rail',width:1280,height:800,zoom:1,font:'normal',theme:'dark',mode:'auto',motion:0,profile:'balanced'},
+      {name:'large-amoled-auto-rail',width:1920,height:1080,zoom:1.15,font:'lg',theme:'amoled',mode:'auto',motion:1,profile:'quality'}
     ]){
-      await page.evaluate(s=>{localStorage.setItem('orion_theme',JSON.stringify(s.theme));localStorage.setItem('orion_fontSize',JSON.stringify(s.font));localStorage.setItem('orion_reduceAnimations',JSON.stringify(s.motion));localStorage.setItem('orion.sidebar.cinema.mode',s.mode);localStorage.setItem('orion.sidebar.music.mode',s.mode);},scenario);
+      await page.evaluate(s=>{localStorage.setItem('orion_theme',JSON.stringify(s.theme));localStorage.setItem('orion_fontSize',JSON.stringify(s.font));localStorage.setItem('orion_performanceProfile',JSON.stringify(s.profile));localStorage.setItem('orion_reduceAnimations',JSON.stringify(s.motion));localStorage.setItem('orion.sidebar.cinema.mode',s.mode);localStorage.setItem('orion.sidebar.music.mode',s.mode);},scenario);
       await page.reload();await page.waitForTimeout(1200);
       await app.evaluate(({BrowserWindow},s)=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(s.width,s.height);w.webContents.setZoomFactor(s.zoom);},scenario);
       await page.emulateMedia({reducedMotion:scenario.motion?'reduce':'no-preference'});

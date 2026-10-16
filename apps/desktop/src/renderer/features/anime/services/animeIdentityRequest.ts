@@ -1,3 +1,4 @@
+import { currentRequestAnimeLookup } from './currentRequestAnimeLookup';
 import { AnimeLookupError, isAnimeContent, verifyAnimeIdentity, type AnimeCatalogEvidence,
   type AnimeIdentityDiagnosticSink, type AnimeIdentityReason, type AnimeIdentityResult,
   type lookupAnimeEntries } from '@orion/shared/api';
@@ -23,6 +24,7 @@ export async function resolveDesktopAnimeIdentity(input: {
   evidence?: AnimeEvidenceReader;
 }, diagnostic: AnimeIdentityDiagnosticSink): Promise<Result> {
   const { id, type, season, episode, detail, signal, variant } = input;
+  const lookup = currentRequestAnimeLookup(dependencies.lookup);
   const emit = (event: Parameters<AnimeIdentityDiagnosticSink>[0]) => { try { diagnostic(event); } catch {} };
   const reject = (reason: AnimeIdentityReason): Result => {
     emit({ stage: 'decision', outcome: 'rejected', reason });
@@ -37,7 +39,7 @@ export async function resolveDesktopAnimeIdentity(input: {
   if (!isAnimeContent(detail)) return reject('non-anime');
   if (type === 'movie') {
     if (!detail.release_date) return reject('unsupported-media');
-    try { return await resolveCanonicalAnimeMovie(id, getAnimeCatalogTitles(detail), yearOf(detail.release_date), dependencies.lookup, signal, diagnostic); }
+    try { return await resolveCanonicalAnimeMovie(id, getAnimeCatalogTitles(detail), yearOf(detail.release_date), lookup, signal, diagnostic); }
     catch (error) { return reject(signal.aborted ? 'lookup-cancelled' : error instanceof AnimeLookupError ? error.reason : 'lookup-malformed-response'); }
   }
   if (!Number.isSafeInteger(season) || (season ?? 0) < 1) return reject('missing-season');
@@ -61,12 +63,12 @@ export async function resolveDesktopAnimeIdentity(input: {
   };
   emit({ stage: 'catalog', tmdbId: id, year: catalog.year, seasonYear: catalog.seasonYear, episodes: catalog.episodeCount });
   try {
-    const entries = await dependencies.lookup(catalog.titles, signal, { catalog, diagnostic });
+    const entries = await lookup(catalog.titles, signal, { catalog, diagnostic });
     if (signal.aborted) return reject('lookup-cancelled');
     const complete=await completeAnimeSeasonChronology(catalog,detail,selectedSeason,entries,dependencies.fetchSeason,signal);
     if(firstNumber!==1&&complete.selected===selectedSeason)return reject('unsupported-numbering');
     const verifiedCatalog={...catalog,episode:complete.catalogEpisode,seasonYear:yearOf(complete.selected.air_date),seasonAirDate:complete.selected.air_date};
-    const result=await resolveCanonicalAnimeEpisode(verifiedCatalog,complete.detail,complete.selected,entries,dependencies.lookup,signal,diagnostic,dependencies.evidence);
+    const result=await resolveCanonicalAnimeEpisode(verifiedCatalog,complete.detail,complete.selected,entries,lookup,signal,diagnostic,dependencies.evidence);
     // Preserve the catalog's actual number in Orion storage; normalize only for the provider proof.
     return result.state==='verified'&&'episode' in result&&complete.catalogEpisode!==episode
       ? {...result,episode:episode!,providerEpisode:result.providerEpisode??result.episode}:result;
