@@ -1,4 +1,5 @@
 const { isObviousMediaSegmentUrl } = require("./mediaSegments");
+const { transportDeclarations } = require("./hlsAudioAdmission");
 
 function getHeader(headers, name) {
   const wanted = String(name || "").toLowerCase();
@@ -77,7 +78,7 @@ function isKnownVideoMagic(body) {
 function looksLikeTextPayload(body) {
   const sample = Buffer.from(body || []).subarray(0, 512).toString("utf8").trim().toLowerCase();
   return sample.startsWith("<!doctype html") || sample.startsWith("<html") ||
-    sample.startsWith("{") || sample.startsWith("[") || sample.startsWith("<?xml");
+    sample.startsWith("{") || sample.startsWith("[") || sample.startsWith("<?xml") || /^webvtt(?:\s|$)/.test(sample);
 }
 
 function inspectDirectProbe(response, candidate = {}) {
@@ -94,7 +95,7 @@ function inspectDirectProbe(response, candidate = {}) {
     return { ok: false, code: "empty_media", error: "The source returned no media bytes." };
   }
   const contentType = getHeader(response.headers, "content-type").toLowerCase();
-  if (/text\/html|application\/(?:json|xml)|text\/plain/.test(contentType) || looksLikeTextPayload(response.body)) {
+  if (/text\/(?:html|vtt)|application\/(?:json|xml)|text\/plain/.test(contentType) || looksLikeTextPayload(response.body)) {
     return { ok: false, code: "not_video", error: "The captured DIRECT response is a document/API response, not playable video media." };
   }
   const capturedType = String(candidate.contentType || "").toLowerCase();
@@ -120,7 +121,13 @@ function inspectMediaProbe(response) {
     return { ok: false, code: "empty_media", error: "The source returned no media bytes." };
   }
   const contentType = getHeader(response.headers, "content-type").toLowerCase();
-  if (/text\/html|application\/(?:json|xml)|text\/plain/.test(contentType) || looksLikeTextPayload(body)) {
+  const textPayload = looksLikeTextPayload(body);
+  // Some HLS CDNs label muxed MPEG-TS as HTML. Require the existing bounded,
+  // CRC-valid audio/video declaration before accepting this exact MIME mismatch.
+  const streams = response.statusCode === 200 && contentType.split(";")[0].trim() === "text/html" && !textPayload
+    ? transportDeclarations(body) : null;
+  const mislabeledMuxedTransport = streams?.hasVideo === true && streams.hasAudio === true;
+  if ((/text\/(?:html|vtt)|application\/(?:json|xml)|text\/plain/.test(contentType) && !mislabeledMuxedTransport) || textPayload) {
     return { ok: false, code: "not_media", error: "The source returned a document instead of media bytes." };
   }
   return { ok: true, verified: true, mediaBytes: body.length };

@@ -3,12 +3,24 @@ import { getEffectivePlayerSources, getCinemaSourceRuntimeHealth } from "../sour
 export const MAX_DOWNLOAD_SOURCE_ATTEMPTS = 3;
 export const DOWNLOAD_SOURCE_ATTEMPT_MS = 30_000;
 
+export function canPrepareDownload(source, mediaType) {
+  return source?.supportsDownloads === true && source.id !== "111movies" && !source.animeOnly
+    && (mediaType === "movie" ? source.media?.movie : source.media?.tv);
+}
+
+export function initialDownloadSource(mediaType, selectedId) {
+  const sources = getEffectivePlayerSources();
+  const selected = sources.find((source) => source.id === selectedId && canPrepareDownload(source, mediaType));
+  if (selected) return selected;
+  return sources.find((source) => source.routingMode === "automatic" && canPrepareDownload(source, mediaType)
+    && !(getCinemaSourceRuntimeHealth(source.id, mediaType)?.cooldownUntil > Date.now())) || null;
+}
+
 export function nextDownloadRecoverySource(mediaType, attempted) {
   const now = Date.now();
   const candidates = getEffectivePlayerSources().filter((source) => {
     const health = getCinemaSourceRuntimeHealth(source.id, mediaType);
-    return source.supportsDownloads === true
-      && (mediaType === "movie" ? source.media?.movie : source.media?.tv)
+    return canPrepareDownload(source, mediaType)
       && !attempted.has(source.id)
       && (!health?.cooldownUntil || health.cooldownUntil <= now);
   });

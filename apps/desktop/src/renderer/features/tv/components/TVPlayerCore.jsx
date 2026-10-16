@@ -26,8 +26,12 @@ import { fetchAniSkipTimings } from "../../../shared/utils/aniSkip";
 import { fetchTVRating, isRestricted, getAgeLimitSetting, getRatingCountry } from "../../../shared/utils/ageRating";
 import { ContextMenu, EpisodeDesc, PartialCircleIcon, VoiceBoostIcon } from "./EpisodeUi";
 
+import { canPrepareDownload } from "../../player/services/downloadSourceRecovery";
+import { getDesktopSourceDescription } from "../../player/sources/registry";
+
 export default function TVPlayerCore({ model }) {
   const { autoplayCountdown, autoplayNextLayout, blockedSession, cancelAutoplay, currentEpDownload, currentEpWatched, currentProgressKey, dubMode, handleFailoverNextSource, handleManualSkip, isAnime, isAsync, item, m3u8Url, menuPos, nextEp, onBack, onGoToDownloads, onMarkUnwatched, onMarkWatched, onOpenMiniPlayer, openDownloadFromPlayer, pipOpen, pipUrlRef, playEpisode, playNow, playerAccentColor, playerControlsVisible, playerEp, playerFullscreen, playerSource, playerSubLang, playerWrapRef, prevEp, resolveError, resolvedPlayerUrl, resolvedPlayerUrlRef, resolvingUrl, resolvingUrlRef, revealPlayerControls, selectPlayerSource, selectedEp, selectedSeason, setDubMode, setInterceptedSubs, setM3u8Url, setMenuPos, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setShowBlockedModal, setShowDownload, setShowSourceMenu, setVoiceBoost, showFailoverPrompt, showSourceMenu, skipPrompt, sourceHealth, sourceRef, supportsProgress, switchingToMiniPlayerRef, voiceBoost, webviewLoading, webviewRef } = model;
+  const downloadAllowed = canPrepareDownload(getSource(playerSource), "tv");
   const sourceHealthRecords = useCinemaSourceHealth("tv", showSourceMenu || Boolean(selectedEp));
   useEffect(() => {
     if (!playerEp || pipOpen) return undefined;
@@ -615,6 +619,7 @@ export default function TVPlayerCore({ model }) {
                     {/* Download button */}
                     <button
                       className="player-overlay-btn"
+                      disabled={!currentEpDownload && !downloadAllowed}
                       onClick={() =>
                         currentEpDownload
                           ? onGoToDownloads?.(currentEpDownload.id)
@@ -625,7 +630,7 @@ export default function TVPlayerCore({ model }) {
                           ? currentEpDownload.status === "downloading"
                             ? "Downloading… - view in Downloads"
                             : "Already downloaded - view in Downloads"
-                          : "Download"
+                          : downloadAllowed ? "Download" : "Streaming only"
                       }
                     >
                       {currentEpDownload ? (
@@ -697,7 +702,7 @@ export default function TVPlayerCore({ model }) {
                       >
                         <span className="source-dropdown__identity">
                           <strong>{src.label}</strong>
-                          <small>{src.routingMode === "manual-only" && src.availability !== "ready" ? "Try anyway" : src.availability === "ready" ? "Ready" : src.availability === "temporarily-unavailable" ? "Temporarily unavailable" : "Having trouble"}</small>
+                          <small>{getDesktopSourceDescription(src)}</small>
                         </span>
                         <span className={`source-dropdown__health source-dropdown__health--${runtime.tone}`}>{runtime.label}</span>
                       </button>

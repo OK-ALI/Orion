@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { rememberSourceAffinity } from "../services/sourceAffinity";
 import { markHistoryPlaybackVerified } from "../../../services/viewingStateVerification";
 import { updateCinemaSourceHealth } from "../sources/registry";
 import {
@@ -16,6 +17,8 @@ export function useCinemaPlaybackEvidence({
   mediaType,
   resetKey,
   viewingKey = null,
+  affinitySourceRef = null,
+  recordAffinity = true,
   webviewRef,
   durationRef = null,
   lastKnownTimeRef,
@@ -47,10 +50,13 @@ export function useCinemaPlaybackEvidence({
     if (transition.becameReady) {
       const verifiedAt = Date.now();
       reportSourceHealth("ready");
+      if (recordAffinity && affinitySourceRef?.current === sourceId) {
+        rememberSourceAffinity(viewingKeyRef.current, sourceId, verifiedAt);
+      }
       if (viewingKeyRef.current) markHistoryPlaybackVerified(viewingKeyRef.current, verifiedAt);
     }
     return transition.ready;
-  }, [reportSourceHealth]);
+  }, [reportSourceHealth, affinitySourceRef, recordAffinity, sourceId]);
 
   useEffect(() => {
     healthStartedAtRef.current = Date.now();

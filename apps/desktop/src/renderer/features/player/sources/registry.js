@@ -12,9 +12,13 @@ import {
   PLAYER_SOURCES as SHARED_PLAYER_SOURCES,
   getCinemaSourceRuntimeHealth,
   getEffectivePlayerSources as getSharedEffectivePlayerSources,
+  sourceProgressViaFrames as sharedSourceProgressViaFrames,
 } from "@orion/shared/sources";
 
+import desktopSourcePolicy from "../../../../shared/cinemaSourcePolicy.cjs";
+
 export * from "@orion/shared/sources";
+export const getDesktopSourceDescription = desktopSourcePolicy.getDesktopSourceDescription;
 
 export const DESKTOP_RETIRED_SOURCE_IDS = Object.freeze(new Set([
   "videasy",
@@ -52,8 +56,13 @@ function isDesktopVisibleSource(source) {
     && DESKTOP_SOURCE_ORDER_INDEX.has(source.id);
 }
 
+const DESKTOP_SOURCE_STARTUP_TIMEOUTS = Object.freeze({ "vidsrc-ir": 30000 });
+
 function orderDesktopSources(sources) {
-  return [...sources].sort(
+  return [...sources].map(source => ({
+    ...desktopSourcePolicy.withDesktopSourcePolicy(source),
+    startupTimeoutMs: DESKTOP_SOURCE_STARTUP_TIMEOUTS[source.id] ?? 15000,
+  })).sort(
     (left, right) => DESKTOP_SOURCE_ORDER_INDEX.get(left.id) - DESKTOP_SOURCE_ORDER_INDEX.get(right.id),
   );
 }
@@ -87,6 +96,11 @@ export function getEffectiveDesktopPlayerSources() {
 
 export const getEffectivePlayerSources = getEffectiveDesktopPlayerSources;
 
+export function getDesktopDownloadSources(mediaType) {
+  return getEffectiveDesktopPlayerSources().filter(source => source.supportsDownloads === true
+    && (mediaType === "movie" ? source.media?.movie : mediaType === "tv" && source.media?.tv));
+}
+
 export function getDesktopSource(sourceId) {
   const sources = getEffectiveDesktopPlayerSources();
   return sources.find((source) => source.id === sourceId)
@@ -96,6 +110,18 @@ export function getDesktopSource(sourceId) {
 }
 
 export const getSource = getDesktopSource;
+
+export function sourceStartupTimeoutMs(sourceId) {
+  return DESKTOP_PLAYER_SOURCES.find(source => source.id === sourceId)?.startupTimeoutMs ?? 15000;
+}
+
+// General providers use events first; missing events fall back to the owned guest frames.
+export function sourceProgressViaFrames(sourceId) {
+  const source = DESKTOP_PLAYER_SOURCES.find((entry) => entry.id === sourceId);
+  return source
+    ? source.progressViaFrames || source.progressStrategy === "player-event"
+    : sharedSourceProgressViaFrames(sourceId);
+}
 
 export function normalizeDesktopSelectableSourceId(sourceId, { mediaType = null } = {}) {
   const source = getEffectiveDesktopPlayerSources().find((entry) => entry.id === sourceId);

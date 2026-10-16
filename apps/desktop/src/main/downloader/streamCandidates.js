@@ -79,7 +79,9 @@ function displayUrl(raw) {
 function prune() {
   const cutoff = Date.now() - MAX_AGE_MS;
   for (const [id, item] of candidates) {
-    if (item.capturedAt < cutoff) candidates.delete(id);
+    const capture = captureSessions.get(item.sessionId);
+    const active = capture && capture.status !== "ended" && capture.updatedAt >= cutoff;
+    if (item.capturedAt < cutoff && !active) candidates.delete(id);
   }
   const sessionCutoff = Date.now() - SESSION_AGE_MS;
   for (const [id, session] of captureSessions) {
@@ -152,6 +154,7 @@ function recordObservedRequest({ url, webContentsId, requestHeaders, referrer } 
   observedRequests.set(sessionId, requests);
   const capture = captureSessions.get(sessionId);
   capture.contextRevision += 1;
+  capture.updatedAt = Date.now();
 }
 
 function requestContextForUrl(candidate, url, parentUrl = candidate?.url) {

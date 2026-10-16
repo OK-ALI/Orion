@@ -77,9 +77,11 @@ import { createStartPlaybackIntent } from "../../player/services/playbackIntent"
 import { useTitleCredits } from "../../../shared/hooks/useTitleCredits";
 import { useDesktopTrailerDiscovery } from "../../trailers/hooks/useDesktopTrailerDiscovery";
 import { useDownloadCandidatePreflight } from "../../player/hooks/useDownloadCandidatePreflight";
-import { shouldPersistPlayerSource } from "../../player/services/downloadSourceScope";
-
-const DOWNLOAD_CAPTURE_TIMEOUT_MS = 30_000;
+import { beginDownloadSourceScope, restoreDownloadSource } from "../../player/services/downloadSourceScope";
+import { initialDownloadSource } from "../../player/services/downloadSourceRecovery";
+import { useDownloadSourceRecovery } from "../../player/hooks/useDownloadSourceRecovery";
+import { useStreamCapture } from "../../player/hooks/useStreamCapture";
+import { getPreferredSource } from "../../player/services/sourceAffinity";
 
 export function useTVController({
   item,
@@ -133,6 +135,8 @@ const [details, setDetails] = useState(null);
   const [failedDownloadTarget, setFailedDownloadTarget] = useState(null);
   const [downloadResolutionActive, setDownloadResolutionActive] = useState(false);
   const [downloadResolutionError, setDownloadResolutionError] = useState("");
+  const [downloadConsent, setDownloadConsent] = useState(null);
+  const [downloadCaptureNonce, setDownloadCaptureNonce] = useState(0);
   const [verifiedDownloadCandidateId, setVerifiedDownloadCandidateId] = useState("");
   const downloadRecoveryRef = useRef({ handledSession: null, lastFailure: null });
   const downloadResolutionPreflightRef = useRef(new Set());
@@ -142,36 +146,16 @@ const [details, setDetails] = useState(null);
   const [captureSessionId, setCaptureSessionId] = useState(null);
   const [interceptedSubs, setInterceptedSubs] = useState([]);
   const [playerSource, setPlayerSource] = useState(
-    () => normalizeSelectableSourceId(storage.get("playerSource") || NON_ANIME_DEFAULT_SOURCE),
+    () => getPreferredSource("tv", item.id),
   );
+
+  const affinitySourceRef = useRef(playerSource);
   useEffect(() => {
-    let disposed = false;
-    let openedSessionId = null;
-    setCaptureSessionId(null);
-    setM3u8Url(null);
-    setM3u8Context(null);
-    window.electron?.beginStreamCapture?.({
-      mediaIdentity: {
-        mediaType: "tv",
-        mediaId: downloadTarget?.mediaId ?? item.id,
-        season: downloadTarget?.season ?? selectedSeason,
-        episode: downloadTarget?.episode ?? selectedEp?.episode_number,
-      },
-      sourceId: playerSource,
-      webContentsId: getReadyWebContentsId(webviewRef.current),
-    }).then((session) => {
-      if (disposed) {
-        if (session?.id) window.electron?.endStreamCapture?.(session.id);
-        return;
-      }
-      openedSessionId = session?.id || null;
-      setCaptureSessionId(openedSessionId);
-    });
-    return () => {
-      disposed = true;
-      if (openedSessionId) window.electron?.endStreamCapture?.(openedSessionId);
-    };
-  }, [downloadTarget?.key, item.id, playerSource, selectedSeason, selectedEp?.episode_number]);
+    const preferred = getPreferredSource("tv", item.id);
+    affinitySourceRef.current = preferred;
+    setPlayerSource(preferred);
+  }, [item.id]);
+
   // Accent colour + subtitle lang come from App-level state (via props),
   // so they are always fresh after Settings save without any extra storage reads.
   const playerAccentColor = playerSettings?.accentColor ?? null;
@@ -491,9 +475,6 @@ const [details, setDetails] = useState(null);
   useEffect(() => {
     const normalized = normalizeSelectableSourceId(playerSource, { mediaType: "tv" });
     if (normalized !== playerSource) setPlayerSource(normalized);
-    if (shouldPersistPlayerSource(downloadTarget || downloadResolutionError) && storage.get(STORAGE_KEYS.PLAYER_SOURCE) !== normalized) {
-      storage.set(STORAGE_KEYS.PLAYER_SOURCE, normalized);
-    }
   }, [downloadTarget, playerSource]);
 
   const selectPlayerSource = useCallback((sourceId) => {
@@ -511,10 +492,10 @@ const [details, setDetails] = useState(null);
     );
     playbackIntentRef.current = createStartPlaybackIntent({ time: verifiedPosition });
     initialSeekDoneRef.current = false;
+    affinitySourceRef.current = next;
     setPlayerSource(next);
     setDownloadTarget(null);
     setDownloadResolutionError("");
-    storage.set(STORAGE_KEYS.PLAYER_SOURCE, next);
     return true;
   }, [downloadResolutionActive, item.id, playerSource, selectedEp, selectedSeason]);
 
@@ -683,9 +664,18 @@ const [details, setDetails] = useState(null);
     anilistData, anilistLoading, anilistSeasons, d, downloads, episodeGroupData, episodeGroupMap, failedSeasons, isAnime, item, onMarkUnwatched, onMarkWatched, seasonData, selectedEp, selectedSeason, setSelectedEp, watched
   });
 
-  const prepareEpisodeDownload = useCallback((ep, season = selectedSeason) => {
+  const prepareEpisodeDownload = useCallback((ep, season = selectedSeason, requestedSource) => {
     if (!ep) return;
-    downloadRecoveryRef.current = { handledSession: null, lastFailure: null };
+    const source = initialDownloadSource("tv", typeof requestedSource === "string" ? requestedSource : playerSource);
+    if (!source) {
+      setDownloadResolutionError("Choose a download-capable source and retry.");
+      return;
+    }
+    downloadRecoveryRef.current = beginDownloadSourceScope(playerSource, downloadTarget ? downloadRecoveryRef.current : null, false);
+    downloadRecoveryRef.current.attempted = new Set([source.id]);
+    setDownloadConsent(null);
+    setPlaying(false);
+    setPlayerSource(source.id);
     setDownloadResolutionError("");
     setFailedDownloadTarget(null);
     setVerifiedDownloadCandidateId("");
@@ -703,7 +693,7 @@ const [details, setDetails] = useState(null);
     setM3u8Context(null);
     setSelectedEp(ep);
     setDownloadTarget({
-      key: `tv:${item.id}:${seasonNumber}:${episodeNumber}:${playerSource}`,
+      key: `tv:${item.id}:${seasonNumber}:${episodeNumber}:${source.id}`,
       mediaType: "tv",
       mediaId: item.id,
       tmdbId: item.id,
@@ -716,7 +706,7 @@ const [details, setDetails] = useState(null);
       providerSeason: mapped?.season ?? rawSeason,
       providerEpisode: mapped?.episode ?? rawEpisode,
       runtime: Number(ep.runtime) || null,
-      sourceId: playerSource,
+      sourceId: source.id,
       translationType: dubMode,
       episodeRecord: ep,
     });
@@ -732,39 +722,53 @@ const [details, setDetails] = useState(null);
   }, []);
 
   const closeDownload = useCallback(() => {
+    if (downloadTarget) setPlaying(false);
+    if (downloadTarget) setPlayerSource(restoreDownloadSource(downloadRecoveryRef.current, playerSource));
+    setDownloadConsent(null);
     setShowDownload(false);
     setDownloadResolutionActive(false);
     setDownloadResolutionError("");
     setVerifiedDownloadCandidateId("");
     setDownloadTarget(null);
-  }, []);
+  }, [downloadTarget, playerSource]);
 
   const failDownloadResolution = useCallback((message) => {
     setFailedDownloadTarget(downloadTarget);
+    if (downloadTarget) setPlayerSource(restoreDownloadSource(downloadRecoveryRef.current, playerSource));
+    setDownloadConsent(null);
     setDownloadResolutionActive(false);
     setPlaying(false);
     setShowDownload(false);
     setVerifiedDownloadCandidateId("");
     setDownloadTarget(null);
-    setDownloadResolutionError(message || "No downloadable episode stream was found. Try another source.");
-  }, [downloadTarget]);
-
-  useEffect(() => {
-    if (!downloadResolutionActive || !captureSessionId) return undefined;
-    const timer = window.setTimeout(() => failDownloadResolution(
-      downloadRecoveryRef.current.lastFailure?.error
-        || "This source did not provide verifiable episode media in time. Retry or choose another source.",
-    ), DOWNLOAD_CAPTURE_TIMEOUT_MS);
-    return () => window.clearTimeout(timer);
-  }, [captureSessionId, downloadResolutionActive, failDownloadResolution]);
+    setDownloadResolutionError((typeof message === "string" ? message : message?.error) || "No downloadable episode stream was found. Try another source.");
+  }, [downloadTarget, playerSource]);
+  const handleCaptureFailure = useCallback((failure) => {
+    if (downloadResolutionActive) failDownloadResolution(failure);
+  }, [downloadResolutionActive, failDownloadResolution]);
+  useStreamCapture({
+    mediaIdentity: { mediaType: "tv", mediaId: downloadTarget?.mediaId ?? item.id,
+      season: downloadTarget?.season ?? selectedSeason, episode: downloadTarget?.episode ?? selectedEp?.episode_number,
+    },
+    sourceId: playerSource, captureKey: downloadTarget?.key, captureNonce: downloadCaptureNonce, webviewRef,
+    onSession: setCaptureSessionId, setCandidateUrl: setM3u8Url, setCandidateContext: setM3u8Context, onFailure: handleCaptureFailure,
+  });
+  const { answerConsent: answerDownloadConsent } = useDownloadSourceRecovery({
+    mediaType: "tv", sourceId: playerSource, captureSessionId, active: downloadResolutionActive,
+    recoveryRef: downloadRecoveryRef, consent: downloadConsent, setConsent: setDownloadConsent, fail: failDownloadResolution,
+    setCandidateContext: setM3u8Context, setCandidateUrl: setM3u8Url, setVerifiedCandidateId: setVerifiedDownloadCandidateId,
+    setCaptureSessionId, setCaptureNonce: setDownloadCaptureNonce, setTarget: setDownloadTarget, setPlayerSource, setPlaying,
+  });
 
     const { currentEpDownload, currentProgressKey, handleFailoverNextSource, handleManualSkip, startEpisodeDownloadResolution, startPlayingEp, voiceBoostState } = useTVWebview({
+    affinitySourceRef,
     anilistData, autoMarkedRef, d, downloadResolutionActive, downloadsByEpisodeKey, dubMode, durationRef, failoverTimeoutRef, initialSeekDoneRef, playbackIntentRef, introSkipMode, isAnime, isAsync, item, lastKnownTimeRef, localCountdownStartedRef, onHistory, onMarkWatchedRef, onPlay, pipWebContentsIdRef, playerSource, playerWrapRef, playing, progressViaFrames, resetAutoplayRef, resolvedPlayerUrlRef, resolvingUrlRef, saveProgressRef, seekBackCooldownRef, selectedEp, selectedSeason, setCountdownStartedRef, setInterceptedSubs, setM3u8Url, setPlayerSource, setPlaying, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setSelectedEp, setShowFailoverPrompt, setShowResumePrompt, setSkipPrompt, setSkipTimings, setWebviewLoading, skipPrompt, skipTimings, switchingToMiniPlayerRef, triggerAutoplayRef, voiceBoost, watchedThreshold, webviewLoading, webviewRef
   });
   useEffect(() => {
     if (
       !downloadResolutionActive ||
       !downloadTarget ||
+      downloadConsent ||
       showDownload ||
       playing ||
       !captureSessionId
@@ -778,6 +782,7 @@ const [details, setDetails] = useState(null);
     captureSessionId,
     downloadResolutionActive,
     downloadTarget,
+    downloadConsent,
     playing,
     showDownload,
     startEpisodeDownloadResolution,
@@ -787,7 +792,7 @@ const [details, setDetails] = useState(null);
     active: downloadResolutionActive, target: downloadTarget, playing, captureSessionId,
     preflightRef: downloadResolutionPreflightRef,
     recoveryRef: downloadRecoveryRef, onVerified: setVerifiedDownloadCandidateId,
-    setActive: setDownloadResolutionActive, setPlaying, setShowDownload,
+    setActive: setDownloadResolutionActive, setPlaying, setShowDownload, onFailure: failDownloadResolution,
   });
 
 
@@ -907,8 +912,11 @@ const [details, setDetails] = useState(null);
     viewModel.creditsLoading = creditsLoading;
     viewModel.onSelect = onSelect;
     viewModel.captureSessionId = captureSessionId;
+    viewModel.downloadConsent = downloadConsent;
+    viewModel.answerDownloadConsent = answerDownloadConsent;
     viewModel.downloadResolutionError = downloadResolutionError;
     viewModel.verifiedDownloadCandidateId = verifiedDownloadCandidateId;
+    viewModel.prepareDownloadSource = sourceId => prepareEpisodeDownload(downloadTarget?.episodeRecord || selectedEp || failedDownloadTarget?.episodeRecord, downloadTarget?.season ?? failedDownloadTarget?.season ?? selectedSeason, sourceId);
     viewModel.voiceBoostState = voiceBoostState;
     viewModel.retryDownload = () => prepareEpisodeDownload(failedDownloadTarget?.episodeRecord, failedDownloadTarget?.season);
     return viewModel;

@@ -67,9 +67,11 @@ import { createStartPlaybackIntent } from "../../player/services/playbackIntent"
 import { useTitleCredits } from "../../../shared/hooks/useTitleCredits";
 import { useDesktopTrailerDiscovery } from "../../trailers/hooks/useDesktopTrailerDiscovery";
 import { useDownloadCandidatePreflight } from "../../player/hooks/useDownloadCandidatePreflight";
-import { shouldPersistPlayerSource } from "../../player/services/downloadSourceScope";
-
-const DOWNLOAD_CAPTURE_TIMEOUT_MS = 30_000;
+import { beginDownloadSourceScope, restoreDownloadSource } from "../../player/services/downloadSourceScope";
+import { initialDownloadSource } from "../../player/services/downloadSourceRecovery";
+import { useDownloadSourceRecovery } from "../../player/hooks/useDownloadSourceRecovery";
+import { useStreamCapture } from "../../player/hooks/useStreamCapture";
+import { getPreferredSource } from "../../player/services/sourceAffinity";
 
 export function useMovieController({
   item,
@@ -102,6 +104,8 @@ const [details, setDetails] = useState(null);
   const [downloadTarget, setDownloadTarget] = useState(null);
   const [downloadResolutionActive, setDownloadResolutionActive] = useState(false);
   const [downloadResolutionError, setDownloadResolutionError] = useState("");
+  const [downloadConsent, setDownloadConsent] = useState(null);
+  const [downloadCaptureNonce, setDownloadCaptureNonce] = useState(0);
   const [verifiedDownloadCandidateId, setVerifiedDownloadCandidateId] = useState("");
   const downloadRecoveryRef = useRef({ handledSession: null, lastFailure: null });
   const downloadResolutionPreflightRef = useRef(new Set());
@@ -111,40 +115,21 @@ const [details, setDetails] = useState(null);
   const [captureSessionId, setCaptureSessionId] = useState(null);
   const [interceptedSubs, setInterceptedSubs] = useState([]);
   const [playerSource, setPlayerSource] = useState(
-    () => normalizeSelectableSourceId(storage.get("playerSource") || NON_ANIME_DEFAULT_SOURCE),
+    () => getPreferredSource("movie", item.id),
   );
+  const affinitySourceRef = useRef(playerSource);
+  useEffect(() => {
+    const preferred = getPreferredSource("movie", item.id);
+    affinitySourceRef.current = preferred;
+    setPlayerSource(preferred);
+  }, [item.id]);
   const [ambientColor, setAmbientColor] = useState("");
   const [ambientGlowEnabled, setAmbientGlowEnabled] = useState(
     () => (storage.get(STORAGE_KEYS.AMBIENT_PROFILE) || (storage.get(STORAGE_KEYS.AMBIENT_GLOW) === false ? "off" : "balanced")) !== "off",
   );
   const autoplayDoneRef = useRef(false);
 
-  useEffect(() => {
-    let disposed = false;
-    let openedSessionId = null;
-    setCaptureSessionId(null);
-    setM3u8Url(null);
-    setM3u8Context(null);
-    window.electron?.beginStreamCapture?.({
-      mediaIdentity: {
-        mediaType: "movie",
-        mediaId: downloadTarget?.mediaId ?? item.id,
-      },
-      sourceId: playerSource,
-      webContentsId: getReadyWebContentsId(webviewRef.current),
-    }).then((session) => {
-      if (disposed) {
-        if (session?.id) window.electron?.endStreamCapture?.(session.id);
-        return;
-      }
-      openedSessionId = session?.id || null;
-      setCaptureSessionId(openedSessionId);
-    });
-    return () => {
-      disposed = true;
-      if (openedSessionId) window.electron?.endStreamCapture?.(openedSessionId);
-    };
-  }, [downloadTarget?.key, item.id, playerSource]);
+
 
   // Accent colour + subtitle lang come from App-level state (via props),
   // so they are always fresh after Settings save without any extra storage reads.
@@ -445,9 +430,6 @@ const [details, setDetails] = useState(null);
   useEffect(() => {
     const normalized = normalizeSelectableSourceId(playerSource, { mediaType: "movie" });
     if (normalized !== playerSource) setPlayerSource(normalized);
-    if (shouldPersistPlayerSource(downloadTarget || downloadResolutionError) && storage.get(STORAGE_KEYS.PLAYER_SOURCE) !== normalized) {
-      storage.set(STORAGE_KEYS.PLAYER_SOURCE, normalized);
-    }
   }, [downloadTarget, downloadResolutionError, playerSource]);
 
   const selectPlayerSource = useCallback((sourceId) => {
@@ -462,10 +444,10 @@ const [details, setDetails] = useState(null);
     );
     playbackIntentRef.current = createStartPlaybackIntent({ time: verifiedPosition });
     initialSeekDoneRef.current = false;
+    affinitySourceRef.current = next;
     setPlayerSource(next);
     setDownloadTarget(null);
     setDownloadResolutionError("");
-    storage.set(STORAGE_KEYS.PLAYER_SOURCE, next);
     return true;
   }, [downloadResolutionActive, playerSource, progressKey]);
 
@@ -613,6 +595,7 @@ const [details, setDetails] = useState(null);
   }, []);
 
     const { handleFailoverNextSource, handlePlay, startMovieDownloadResolution, startMoviePlayback, voiceBoostState } = useMovieWebview({
+    affinitySourceRef,
     autoMarkedRef, autoplayDoneRef, d, downloadResolutionActive, dubMode, failoverTimeoutRef, initialSeekDoneRef, playbackIntentRef, isWatched, item, lastKnownTimeRef, loading, onHistory, onMarkWatchedRef, onPlay, pipUrlRef, pipWebContentsIdRef, playerSource, playerWrapRef, playing, progressKey, progressViaFrames, resolvedPlayerUrlRef, resolvingUrlRef, saveProgress, saveProgressRef, seekBackCooldownRef, setInterceptedSubs, setM3u8Url, setPipOpen, setPlayerFullscreen, setPlayerSource, setPlaying, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setResumeTime, setShowFailoverPrompt, setShowResumePrompt, setWebviewLoading, switchingToMiniPlayerRef, voiceBoost, watchedThreshold, webviewLoading, webviewRef
   });
 
@@ -621,8 +604,17 @@ const [details, setDetails] = useState(null);
     storage.set("downloaderFolder", folder);
   }, []);
 
-  const openDownload = useCallback(() => {
-    downloadRecoveryRef.current = { handledSession: null, lastFailure: null };
+  const openDownload = useCallback((requestedSource) => {
+    const source = initialDownloadSource("movie", typeof requestedSource === "string" ? requestedSource : playerSource);
+    if (!source) {
+      setDownloadResolutionError("Choose a download-capable source and retry.");
+      return;
+    }
+    downloadRecoveryRef.current = beginDownloadSourceScope(playerSource, downloadTarget ? downloadRecoveryRef.current : null, false);
+    downloadRecoveryRef.current.attempted = new Set([source.id]);
+    setDownloadConsent(null);
+    setPlaying(false);
+    setPlayerSource(source.id);
     setDownloadResolutionError("");
     setVerifiedDownloadCandidateId("");
     downloadResolutionPreflightRef.current = new Set();
@@ -630,7 +622,7 @@ const [details, setDetails] = useState(null);
     setM3u8Url(null);
     setM3u8Context(null);
     setDownloadTarget({
-      key: `movie:${item.id}:${playerSource}`,
+      key: `movie:${item.id}:${source.id}`,
       mediaType: "movie",
       mediaId: item.id,
       tmdbId: item.id,
@@ -640,7 +632,7 @@ const [details, setDetails] = useState(null);
       episode: null,
       providerSeason: null,
       providerEpisode: null,
-      sourceId: playerSource,
+      sourceId: source.id,
       translationType: dubMode,
     });
     setDownloadResolutionActive(true);
@@ -655,35 +647,47 @@ const [details, setDetails] = useState(null);
   }, []);
 
   const closeDownload = useCallback(() => {
+    if (downloadTarget) setPlaying(false);
+    if (downloadTarget) setPlayerSource(restoreDownloadSource(downloadRecoveryRef.current, playerSource));
+    setDownloadConsent(null);
     setShowDownload(false);
     setDownloadResolutionActive(false);
     setDownloadResolutionError("");
     setVerifiedDownloadCandidateId("");
     setDownloadTarget(null);
-  }, []);
+  }, [downloadTarget, playerSource]);
 
   const failDownloadResolution = useCallback((message) => {
+    if (downloadTarget) setPlayerSource(restoreDownloadSource(downloadRecoveryRef.current, playerSource));
+    setDownloadConsent(null);
     setDownloadResolutionActive(false);
     setPlaying(false);
     setShowDownload(false);
     setVerifiedDownloadCandidateId("");
     setDownloadTarget(null);
-    setDownloadResolutionError(message || "No downloadable stream was found. Try another source.");
-  }, []);
-
-  useEffect(() => {
-    if (!downloadResolutionActive || !captureSessionId) return undefined;
-    const timer = window.setTimeout(() => failDownloadResolution(
-      downloadRecoveryRef.current.lastFailure?.error
-        || "This source did not provide verifiable media in time. Retry or choose another source.",
-    ), DOWNLOAD_CAPTURE_TIMEOUT_MS);
-    return () => window.clearTimeout(timer);
-  }, [captureSessionId, downloadResolutionActive, failDownloadResolution]);
+    setDownloadResolutionError((typeof message === "string" ? message : message?.error) || "No downloadable stream was found. Try another source.");
+  }, [downloadTarget, playerSource]);
+  const handleCaptureFailure = useCallback((failure) => {
+    if (downloadResolutionActive) failDownloadResolution(failure);
+  }, [downloadResolutionActive, failDownloadResolution]);
+  useStreamCapture({
+    mediaIdentity: { mediaType: "movie", mediaId: downloadTarget?.mediaId ?? item.id,
+    },
+    sourceId: playerSource, captureKey: downloadTarget?.key, captureNonce: downloadCaptureNonce, webviewRef,
+    onSession: setCaptureSessionId, setCandidateUrl: setM3u8Url, setCandidateContext: setM3u8Context, onFailure: handleCaptureFailure,
+  });
+  const { answerConsent: answerDownloadConsent } = useDownloadSourceRecovery({
+    mediaType: "movie", sourceId: playerSource, captureSessionId, active: downloadResolutionActive,
+    recoveryRef: downloadRecoveryRef, consent: downloadConsent, setConsent: setDownloadConsent, fail: failDownloadResolution,
+    setCandidateContext: setM3u8Context, setCandidateUrl: setM3u8Url, setVerifiedCandidateId: setVerifiedDownloadCandidateId,
+    setCaptureSessionId, setCaptureNonce: setDownloadCaptureNonce, setTarget: setDownloadTarget, setPlayerSource, setPlaying,
+  });
 
   useEffect(() => {
     if (
       !downloadResolutionActive ||
       !downloadTarget ||
+      downloadConsent ||
       showDownload ||
       playing ||
       !captureSessionId
@@ -695,6 +699,7 @@ const [details, setDetails] = useState(null);
     captureSessionId,
     downloadResolutionActive,
     downloadTarget,
+    downloadConsent,
     playing,
     showDownload,
     startMovieDownloadResolution,
@@ -704,7 +709,7 @@ const [details, setDetails] = useState(null);
     active: downloadResolutionActive, target: downloadTarget, playing, captureSessionId,
     preflightRef: downloadResolutionPreflightRef,
     recoveryRef: downloadRecoveryRef, onVerified: setVerifiedDownloadCandidateId,
-    setActive: setDownloadResolutionActive, setPlaying, setShowDownload,
+    setActive: setDownloadResolutionActive, setPlaying, setShowDownload, onFailure: failDownloadResolution,
   });
 
   // Prefer AniList metadata for anime when available
@@ -756,8 +761,11 @@ const [details, setDetails] = useState(null);
     viewModel.keyCrew = keyCrew;
     viewModel.creditsLoading = creditsLoading;
     viewModel.captureSessionId = captureSessionId;
+    viewModel.downloadConsent = downloadConsent;
+    viewModel.answerDownloadConsent = answerDownloadConsent;
     viewModel.downloadResolutionError = downloadResolutionError;
     viewModel.verifiedDownloadCandidateId = verifiedDownloadCandidateId;
+    viewModel.prepareDownloadSource = openDownload;
     viewModel.voiceBoostState = voiceBoostState;
     return viewModel;
 }

@@ -66,8 +66,12 @@ import {
   getRatingCountry,
 } from "../../../shared/utils/ageRating";
 
+import { canPrepareDownload } from "../../player/services/downloadSourceRecovery";
+import { getDesktopSourceDescription } from "../../player/sources/registry";
+
 export default function MoviePlayer({ model }) {
   const { d, ambientColor, blockedSession, displayPct, dubMode, handleFailoverNextSource, isUnreleased, item, m3u8Url, menuPos, movieDownload, onBack, onGoToDownloads, onOpenMiniPlayer, openDownloadFromPlayer, pipOpen, pipUrlRef, playerAccentColor, playerControlsVisible, playerFullscreen, playerSource, playerSubLang, playerWrapRef, playing, progressKey, progressLabel, resolveError, resolvedPlayerUrl, resolvedPlayerUrlRef, resolvingUrl, resolvingUrlRef, restricted, revealPlayerControls, saveProgress, selectPlayerSource, setDubMode, setInterceptedSubs, setM3u8Url, setMenuPos, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setShowBlockedModal, setShowDownload, setShowSourceMenu, setVoiceBoost, showFailoverPrompt, showSourceMenu, sourceRef, switchingToMiniPlayerRef, voiceBoost, webviewLoading, webviewRef } = model;
+  const downloadAllowed = canPrepareDownload(getSource(playerSource), "movie");
   const sourceHealthRecords = useCinemaSourceHealth("movie", showSourceMenu || playing);
   useEffect(() => {
     if (!playing || restricted || isUnreleased || pipOpen) return undefined;
@@ -441,6 +445,7 @@ export default function MoviePlayer({ model }) {
                 {/* Download button */}
                 <button
                   className="player-overlay-btn"
+                  disabled={!movieDownload && !downloadAllowed}
                   onClick={() =>
                     movieDownload
                       ? onGoToDownloads?.(movieDownload.id)
@@ -451,7 +456,7 @@ export default function MoviePlayer({ model }) {
                       ? movieDownload.status === "downloading"
                         ? "Downloading… - view in Downloads"
                         : "Already downloaded - view in Downloads"
-                      : "Download"
+                      : downloadAllowed ? "Download" : "Streaming only"
                   }
                 >
                   {movieDownload ? (
@@ -519,7 +524,7 @@ export default function MoviePlayer({ model }) {
                   >
                     <span className="source-dropdown__identity">
                       <strong>{src.label}</strong>
-                      <small>{src.routingMode === "manual-only" && src.availability !== "ready" ? "Try anyway" : src.availability === "ready" ? "Ready" : src.availability === "temporarily-unavailable" ? "Temporarily unavailable" : "Having trouble"}</small>
+                      <small>{getDesktopSourceDescription(src)}</small>
                     </span>
                     <span className={`source-dropdown__health source-dropdown__health--${runtime.tone}`}>{runtime.label}</span>
                   </button>

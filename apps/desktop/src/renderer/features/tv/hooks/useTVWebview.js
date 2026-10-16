@@ -19,6 +19,7 @@ import {
   getSourceUrl,
   sourceSupportsProgress,
   sourceProgressViaFrames,
+  sourceStartupTimeoutMs,
   sourceIsAsync,
   fetchAnilistData,
   fetchEpisodeGroup,
@@ -83,6 +84,7 @@ import {
   getPlaybackIntentTarget,
 } from "../../player/services/playbackIntent";
 import { normalizePlayerEventProgress } from "../../player/services/playerEventProgress";
+import { getPreferredSource } from "../../player/services/sourceAffinity";
 import { useCinemaPlaybackEvidence } from "../../player/hooks/useCinemaPlaybackEvidence";
 import { useVoiceBoost } from "../../player/hooks/useVoiceBoost";
 import { persistPlaybackProgressDetails } from "../../../services/viewingStateVerification";
@@ -92,10 +94,12 @@ export function useTVWebview(context) {
     ? `tv_${item.id}_s${selectedSeason}e${selectedEp.episode_number}`
     : null;
   const { healthEvidenceRef, playerEventProgressRef, attemptedSourcesRef, observePlaybackProgress, reportSourceHealth } = useCinemaPlaybackEvidence({
+    affinitySourceRef: context.affinitySourceRef, recordAffinity: !downloadResolutionActive,
     playing, sourceId: playerSource, mediaType: isAnime ? "anime" : "tv", resetKey: currentProgressKey, viewingKey: currentProgressKey,
     webviewRef, durationRef, lastKnownTimeRef, setWebviewLoading, setShowFailoverPrompt,
   });
   const automaticFailoverRef = useRef(null);
+  const startupTimeoutMs = sourceStartupTimeoutMs(playerSource);
   // Check if currently-playing episode is already downloaded or downloading
   const currentEpDownload = selectedEp
     ? (downloadsByEpisodeKey.get(
@@ -122,14 +126,15 @@ export function useTVWebview(context) {
     setShowFailoverPrompt(false);
     clearTimeout(failoverTimeoutRef.current);
     failoverTimeoutRef.current = setTimeout(() => {
-      if (lastKnownTimeRef.current === 0) {
-        reportSourceHealth("slow", "startup-timeout", "Playback has not advanced after 15 seconds.");
+      // Saved or seeded continuity does not prove this source has started.
+      if (!(healthEvidenceRef.current.lastTime > 0)) {
+        reportSourceHealth("slow", "startup-timeout", `Playback has not advanced after ${startupTimeoutMs / 1000} seconds.`);
         const switched = automaticFailoverRef.current?.(true);
         if (!switched) setShowFailoverPrompt(true);
       }
-    }, 15000);
+    }, startupTimeoutMs);
     return () => clearTimeout(failoverTimeoutRef.current);
-  }, [downloadResolutionActive, playing, playerSource, selectedEp?.episode_number, reportSourceHealth]);
+  }, [downloadResolutionActive, playing, playerSource, selectedEp?.episode_number, startupTimeoutMs, reportSourceHealth]);
   const handleFailoverNextSource = useCallback((automatic = false) => {
     reportSourceHealth("degraded", "playback-stalled", automatic
       ? "Orion switched sources after playback stalled."
@@ -145,7 +150,7 @@ export function useTVWebview(context) {
       initialSeekDoneRef.current = false;
       clearFailoverSource(`tv_${item.id}_s${selectedSeason}_e${selectedEp?.episode_number}_${dubMode}`);
       setPlayerSource(next);
-      storage.set(STORAGE_KEYS.PLAYER_SOURCE, next);
+      // Automatic fallback does not overwrite the title preference.
       setShowFailoverPrompt(false);
       return true;
     }
@@ -364,6 +369,8 @@ export function useTVWebview(context) {
     const TICK = aniSkipActive ? 1000 : 5000;
     let tickCount = 0;
     let interval = null;
+    let seekInFlight = false;
+    let cancelled = false;
 
     const timer = setTimeout(() => {
       interval = setInterval(async () => {
@@ -412,6 +419,8 @@ export function useTVWebview(context) {
 
 
 
+          if (cancelled || webviewRef.current !== wv) return;
+
           // ── AniSkip logic: runs every tick (only when aniSkipActive) ────
           if (aniSkipActive && result?.currentTime != null) {
             const ct = result.currentTime;
@@ -455,18 +464,24 @@ export function useTVWebview(context) {
 
             // Apply the explicit playback intent once the real video exists.
             if (!initialSeekDoneRef.current) {
-              const target = getPlaybackIntentTarget(playbackIntentRef.current);
+              if (seekInFlight) return;
+              const intent = playbackIntentRef.current;
+              const target = getPlaybackIntentTarget(intent);
               const mustSeek = playbackIntentRef.current?.type === PLAYBACK_INTENT.START_FROM_ZERO ||
                 (target !== null && Math.abs(ct - target) > 2);
               if (target === null || !mustSeek) initialSeekDoneRef.current = true;
               else {
-                initialSeekDoneRef.current = await seekWebviewToPosition(wv, target);
-                if (initialSeekDoneRef.current) {
-                  if (playbackIntentRef.current?.type === PLAYBACK_INTENT.START_FROM_ZERO) {
-                    clearPlaybackReset(currentProgressKey);
+                seekInFlight = true;
+                const isCurrent = () => !cancelled && webviewRef.current === wv && playbackIntentRef.current === intent;
+                try {
+                  const applied = await seekWebviewToPosition(wv, target, { isCurrent });
+                  if (!isCurrent()) return;
+                  initialSeekDoneRef.current = applied;
+                  if (applied) {
+                    if (intent?.type === PLAYBACK_INTENT.START_FROM_ZERO) clearPlaybackReset(currentProgressKey);
+                    return;
                   }
-                  return;
-                }
+                } finally { seekInFlight = false; }
               }
             }
 
@@ -542,6 +557,7 @@ export function useTVWebview(context) {
     }, 3000);
 
     return () => {
+      cancelled = true;
       clearTimeout(timer);
       clearInterval(interval);
       setSkipPrompt(null);
@@ -682,8 +698,15 @@ export function useTVWebview(context) {
     setPlaying(true);
   };
 
+  const affinityEpisodeKeyRef = useRef(null);
   const startPlayingEp = (ep, time = 0, intentType = null) => {
     const epProgressKey = `tv_${item.id}_s${selectedSeason}e${ep.episode_number}`;
+    if (context.affinitySourceRef && (!playing || affinityEpisodeKeyRef.current !== epProgressKey)) {
+      const preferred = getPreferredSource("tv", item.id);
+      context.affinitySourceRef.current = preferred;
+      setPlayerSource(preferred);
+    }
+    affinityEpisodeKeyRef.current = epProgressKey;
     const forceReset = hasPlaybackReset(epProgressKey);
     const nextIntent = createStartPlaybackIntent({ time, intentType, forceReset });
     const safeTime = nextIntent.position;

@@ -2,7 +2,8 @@
 // Manages the download queue, spawns the downloader binary, tracks progress,
 // and handles all download-related IPC handlers.
 
-const { ipcMain, shell } = require("electron");
+const { ipcMain, shell, webContents, session } = require("electron");
+const { findAttachedCaptureGuest } = require("./ownedCaptureGuest");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -37,6 +38,8 @@ const {
 let downloads = [];
 
 const activeProcs = new Map();
+const { createDownloadWorkerGate } = require("./downloadWorkerGate");
+const downloadWorkerGate = createDownloadWorkerGate();
 
 
 const toolManager = require("./tools");
@@ -103,6 +106,7 @@ function killAllDownloads() {
 function pauseDownload(id, message = "Paused") {
   try {
     const proc = activeProcs.get(id);
+    downloadWorkerGate.pause(id, proc);
     if (proc) {
       killProcessTree(proc);
       try {
@@ -144,9 +148,13 @@ function register(getMainWindow, { resetSettingsData } = {}) {
   toolManager.configure(getMainWindow);
 
   ipcMain.handle("get-downloader-status", () => toolManager.getStatus());
-  ipcMain.handle("downloads:begin-capture", (_, details = {}) =>
-    beginCaptureSession(details),
-  );
+  ipcMain.handle("downloads:begin-capture", (event, details = {}) => {
+    const webContentsId = details.webContentsId ?? findAttachedCaptureGuest({
+      sender: event.sender, mainWindow: _getMainWindow?.(),
+      contents: webContents.getAllWebContents(), playerSession: session.fromPartition("persist:player"),
+    });
+    return beginCaptureSession({ ...details, webContentsId });
+  });
   ipcMain.handle("downloads:end-capture", (_, sessionId) => ({
     ok: endCaptureSession(sessionId),
   }));
@@ -177,9 +185,23 @@ function register(getMainWindow, { resetSettingsData } = {}) {
   );
 
 
-  async function resumeDownloadTask(id, { automatic = false } = {}) {
+  async function resumeDownloadTask(id, options = {}) {
+    try {
+      return await downloadWorkerGate.resume(id, async (isCancelled) => {
+        await downloadWorkerGate.waitForStop(id);
+        if (isCancelled()) return { ok: false, error: "Resume was cancelled." };
+        if (activeProcs.has(id)) return { ok: true };
+        return launchResumeDownloadTask(id, options, isCancelled);
+      });
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  }
+
+  async function launchResumeDownloadTask(id, { automatic = false } = {}, isCancelled = () => false) {
     try {
       const status = await toolManager.getStatus();
+      if (isCancelled()) return { ok: false, error: "Resume was cancelled." };
       if (!status.exists) {
         return {
           ok: false,
@@ -283,6 +305,15 @@ function register(getMainWindow, { resetSettingsData } = {}) {
       const ffmpegDir = path.dirname(status.ffmpeg.path);
       const pathKey = process.platform === "win32" ? "Path" : "PATH";
       env[pathKey] = `${ffmpegDir}${path.delimiter}${env[pathKey] || ""}`;
+
+      if (isCancelled() || !downloads.some(item => item.id === id)) {
+        try { hlsProxy?.close(); } catch {}
+        if (cookiePath) {
+          try { if (fs.existsSync(cookiePath)) fs.unlinkSync(cookiePath); } catch {}
+        }
+        entry.cookiePath = null;
+        return { ok: false, error: "Resume was cancelled." };
+      }
 
       const proc = spawn(status.ytDlp.path, args, {
         stdio: ["ignore", "pipe", "pipe"],

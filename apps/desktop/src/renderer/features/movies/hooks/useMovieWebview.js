@@ -13,6 +13,7 @@ import {
   PLAYER_SOURCES,
   sourceSupportsProgress,
   sourceProgressViaFrames,
+  sourceStartupTimeoutMs,
   fetchAnilistData,
   cleanAnilistDescription,
   isAnimeContent,
@@ -73,6 +74,7 @@ import {
   getPlaybackIntentTarget,
 } from "../../player/services/playbackIntent";
 import { normalizePlayerEventProgress } from "../../player/services/playerEventProgress";
+import { getPreferredSource } from "../../player/services/sourceAffinity";
 import { useCinemaPlaybackEvidence } from "../../player/hooks/useCinemaPlaybackEvidence";
 import { useVoiceBoost } from "../../player/hooks/useVoiceBoost";
 import { persistPlaybackProgressDetails } from "../../../services/viewingStateVerification";
@@ -80,10 +82,12 @@ import { persistPlaybackProgressDetails } from "../../../services/viewingStateVe
 export function useMovieWebview(context) {
   const { autoMarkedRef, autoplayDoneRef, d, downloadResolutionActive, dubMode, failoverTimeoutRef, initialSeekDoneRef, playbackIntentRef, isWatched, item, lastKnownTimeRef, loading, onHistory, onMarkWatchedRef, onPlay, pipUrlRef, pipWebContentsIdRef, playerSource, playerWrapRef, playing, progressKey, progressViaFrames, resolvedPlayerUrlRef, resolvingUrlRef, saveProgress, saveProgressRef, seekBackCooldownRef, setInterceptedSubs, setM3u8Url, setPipOpen, setPlayerFullscreen, setPlayerSource, setPlaying, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setResumeTime, setShowFailoverPrompt, setShowResumePrompt, setWebviewLoading, switchingToMiniPlayerRef, voiceBoost, watchedThreshold, webviewLoading, webviewRef } = context;
   const { healthEvidenceRef, playerEventProgressRef, attemptedSourcesRef, observePlaybackProgress, reportSourceHealth } = useCinemaPlaybackEvidence({
+    affinitySourceRef: context.affinitySourceRef, recordAffinity: !downloadResolutionActive,
     playing, sourceId: playerSource, mediaType: "movie", resetKey: item.id, viewingKey: progressKey, webviewRef,
     lastKnownTimeRef, setWebviewLoading, setShowFailoverPrompt,
   });
   const automaticFailoverRef = useRef(null);
+  const startupTimeoutMs = sourceStartupTimeoutMs(playerSource);
 
   const voiceBoostState = useVoiceBoost({ webviewRef, playing, webviewLoading, enabled: voiceBoost });
 
@@ -164,7 +168,7 @@ export function useMovieWebview(context) {
     if (playing) setWebviewLoading(true);
   }, [playing]);
 
-  // Watchdog timer to detect stuck playback at startup or mid-video (15 seconds hang/buffering)
+  // Provider startup budget; established playback retains the 15-second stall limit.
   useEffect(() => {
     if (!playing || downloadResolutionActive) {
       setShowFailoverPrompt(false);
@@ -182,10 +186,11 @@ export function useMovieWebview(context) {
       const now = Date.now();
 
       if (webviewLoading || (currentTime === lastTime && playing)) {
-        if (now - lastChecked >= 15000) {
+        const timeoutMs = healthEvidenceRef.current.lastTime > 0 ? 15000 : startupTimeoutMs;
+        if (now - lastChecked >= timeoutMs) {
           if (!slowReported) {
             slowReported = true;
-            reportSourceHealth("slow", "startup-timeout", "Playback has not advanced after 15 seconds.");
+            reportSourceHealth("slow", "startup-timeout", `Playback has not advanced after ${timeoutMs / 1000} seconds.`);
             const switched = automaticFailoverRef.current?.(true);
             if (!switched) setShowFailoverPrompt(true);
           }
@@ -198,7 +203,7 @@ export function useMovieWebview(context) {
     }, 2000);
 
     return () => clearInterval(interval);
-  }, [downloadResolutionActive, playing, playerSource, item.id, webviewLoading, reportSourceHealth]);
+  }, [downloadResolutionActive, playing, playerSource, item.id, webviewLoading, startupTimeoutMs, reportSourceHealth]);
 
   const handleFailoverNextSource = useCallback((automatic = false) => {
     reportSourceHealth("degraded", "playback-stalled", automatic
@@ -215,7 +220,7 @@ export function useMovieWebview(context) {
     initialSeekDoneRef.current = false;
     clearFailoverSource(`movie_${item.id}_${dubMode}`);
     setPlayerSource(next);
-    storage.set(STORAGE_KEYS.PLAYER_SOURCE, next);
+    // Automatic fallback does not overwrite the title preference.
     setM3u8Url(null);
     setInterceptedSubs([]);
     resolvedPlayerUrlRef.current = null;
@@ -252,11 +257,13 @@ export function useMovieWebview(context) {
     const wv = webviewRef.current;
     if (!wv) return;
     let seekInFlight = false;
+    let cancelled = false;
     const done = async () => {
       setWebviewLoading(false);
       if (initialSeekDoneRef.current || seekInFlight) return;
 
-      const target = getPlaybackIntentTarget(playbackIntentRef.current);
+      const intent = playbackIntentRef.current;
+      const target = getPlaybackIntentTarget(intent);
       if (target === null) {
         initialSeekDoneRef.current = true;
         return;
@@ -264,7 +271,10 @@ export function useMovieWebview(context) {
 
       seekInFlight = true;
       try {
-        initialSeekDoneRef.current = await seekWebviewToPosition(wv, target);
+        const isCurrent = () => !cancelled && webviewRef.current === wv && playbackIntentRef.current === intent;
+        const applied = await seekWebviewToPosition(wv, target, { isCurrent });
+        if (!isCurrent()) return;
+        initialSeekDoneRef.current = applied;
         if (
           initialSeekDoneRef.current &&
           playbackIntentRef.current?.type === PLAYBACK_INTENT.START_FROM_ZERO
@@ -297,6 +307,7 @@ export function useMovieWebview(context) {
     wv.addEventListener("did-fail-load", failed);
     wv.addEventListener("will-navigate", handleWillNavigate);
     return () => {
+      cancelled = true;
       wv.removeEventListener("did-finish-load", done);
       wv.removeEventListener("did-frame-finish-load", done);
       wv.removeEventListener("did-fail-load", failed);
@@ -448,6 +459,11 @@ export function useMovieWebview(context) {
   }, [playerWrapRef, setInterceptedSubs, setM3u8Url, setPlaying, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setResumeTime, setShowResumePrompt]);
 
   const startMoviePlayback = useCallback((time = 0, intentType = null) => {
+    if (!playing && context.affinitySourceRef) {
+      const preferred = getPreferredSource("movie", item.id);
+      context.affinitySourceRef.current = preferred;
+      setPlayerSource(preferred);
+    }
     const forceReset = hasPlaybackReset(progressKey);
     const nextIntent = createStartPlaybackIntent({ time, intentType, forceReset });
     const safeTime = nextIntent.position;
@@ -477,7 +493,7 @@ export function useMovieWebview(context) {
       });
     }, 80);
     onHistory({ ...d, media_type: "movie" });
-  }, [d, onHistory, progressKey, saveProgress]);
+  }, [d, onHistory, progressKey, saveProgress, playing, item.id, context.affinitySourceRef]);
 
 
 

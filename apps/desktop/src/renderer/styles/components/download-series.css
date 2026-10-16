@@ -1,0 +1,31 @@
+.download-series { overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-translucent); }
+.download-series-toggle { width: 100%; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto 22px; align-items: center; gap: 17px; padding: 16px; text-align: left; color: var(--text); background: transparent; cursor: pointer; }
+.download-series-toggle:hover { background: var(--interaction-hover-soft); }
+.download-series-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 16px; }
+.download-series-toggle > img, .download-series-poster { width: 64px; height: 96px; object-fit: cover; border-radius: 9px; background: var(--surface2); }
+.download-series-poster { display: grid; place-items: center; color: var(--text3); }
+.download-series-heading { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.download-series-heading strong { overflow-wrap: anywhere; font-size: 18px; }
+.download-series-heading > span { color: var(--text3); font-size: 12px; }
+.download-series-heading .download-series-hint { color: var(--text2); }
+.download-series-chevron { color: var(--text3); transition: transform .2s; }
+.download-series-toggle[aria-expanded="true"] .download-series-chevron { transform: rotate(90deg); }
+.download-series-episodes { border-top: 1px solid var(--border); padding: 4px 16px 16px; }
+.download-series-season > h3 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin: 17px 0 10px; font-size: 14px; color: var(--text); }
+.download-series-season > h3 > span { font-size: 11px; font-weight: 400; color: var(--text3); }
+.download-series-season { display: grid; gap: 10px; }
+.download-series-season .download-episode-card { grid-template-columns: 42px minmax(0, 1fr); gap: 13px; min-height: 0; background: var(--surface); box-shadow: none; }
+.download-episode-number { align-self: start; display: grid; place-items: center; min-height: 38px; border-radius: 9px; background: var(--surface2); color: var(--text2); font-size: 12px; font-weight: 700; }
+.download-episode-card .download-card-title h3 { font-size: 14px; }
+.download-episode-card .download-card-meta { margin-top: 9px; }
+.download-episode-card .download-card-actions { margin-top: 10px; }
+@media (max-width: 700px) {
+  .download-series-toggle { grid-template-columns: 48px minmax(0, 1fr) 20px; gap: 12px; padding: 13px; }
+  .download-series-toggle > img, .download-series-poster { width: 48px; height: 72px; }
+  .download-series-toggle > .download-status { display: none; }
+  .download-series-heading strong { font-size: 16px; }
+  .download-series-episodes { padding: 3px 10px 10px; }
+  .download-series-season .download-episode-card { grid-template-columns: 1fr; }
+  .download-episode-number { display: none; }
+  .download-episode-card .download-card-title { gap: 8px; }
+}

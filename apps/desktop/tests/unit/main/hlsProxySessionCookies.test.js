@@ -84,3 +84,49 @@ test("HLS transfer proxy also uses destination-scoped player cookies", async () 
     proxy.close();
   }
 });
+
+test("native preflight preserves request authority while omitting frame-owned fetch metadata", async () => {
+  const requests = [];
+  const { fetchViaPlayerSession } = loadProxy(requests, "real-media-bytes");
+  const context = { url: "https://media.example/video.mp4", requestHeaders: {
+    Origin: "https://player.example", Referer: "https://player.example/watch", Authorization: "exact-fixture",
+    "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "cross-site",
+    "Sec-CH-UA": '"Chromium";v="137"', "Accept-Language": "en-US",
+  } };
+  await fetchViaPlayerSession(context.url, context, { maxBytes: 16 });
+  const { headers, options } = requests[0];
+  assert.deepEqual(Object.keys(headers).filter((name) => name.startsWith("sec-fetch-")), []);
+  assert.equal(headers.origin, context.requestHeaders.Origin);
+  assert.equal(headers.referer, context.requestHeaders.Referer);
+  assert.equal(headers.authorization, "exact-fixture");
+  assert.equal(headers["sec-ch-ua"], context.requestHeaders["Sec-CH-UA"]);
+  assert.equal(headers["accept-language"], "en-US");
+  assert.equal(options.url, context.url);
+  assert.equal(options.redirect, "error");
+  assert.equal(options.useSessionCookies, true);
+});
+
+test("HLS transfer proxy uses the same native fetch-metadata boundary", async () => {
+  const requests = [];
+  const { createHlsProxy } = loadProxy(requests, "#EXTM3U\n#EXTINF:10,\nsegment.ts", "application/vnd.apple.mpegurl");
+  const context = { url: "https://root.example/master.m3u8", requestHeaders: {
+    Origin: "https://player.example", Referer: "https://player.example/watch",
+    "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "cross-site",
+  } };
+  const proxy = await createHlsProxy(context.url, context);
+  try {
+    await new Promise((resolve, reject) => {
+      http.get(proxy.url, (response) => {
+        response.resume();
+        response.on("end", resolve);
+        response.on("error", reject);
+      }).on("error", reject);
+    });
+    assert.equal(requests.length, 1);
+    assert.deepEqual(Object.keys(requests[0].headers).filter((name) => name.startsWith("sec-fetch-")), []);
+    assert.equal(requests[0].headers.origin, "https://player.example");
+    assert.equal(requests[0].headers.referer, "https://player.example/watch");
+    assert.equal(requests[0].options.redirect, "error");
+    assert.equal(requests[0].options.useSessionCookies, true);
+  } finally { proxy.close(); }
+});

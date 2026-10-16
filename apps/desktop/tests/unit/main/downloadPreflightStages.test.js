@@ -125,3 +125,82 @@ test("preflight chooses the exact observed media playlist and segment from the b
   assert.equal(result.diagnostic.observedInPlayer, true);
   assert.doesNotMatch(JSON.stringify(result.diagnostic), /playlist-secret|segment-secret/);
 });
+
+test("an HLS subtitle rendition stays unverified instead of becoming a video download", async () => {
+  const candidate = captured("https://root.example/index.m3u8");
+  recordObservedRequest({ url: "https://cdn.example/cue.bin", webContentsId: 909,
+    requestHeaders: { Referer: "https://root.example/watch" } });
+  const preflight = loadPreflight(async (url) => ({
+    statusCode: 200, headers: { "content-type": "application/octet-stream" },
+    body: Buffer.from(url.endsWith(".m3u8")
+      ? "#EXTM3U\n#EXTINF:90,\nhttps://cdn.example/cue.bin\n#EXT-X-ENDLIST"
+      : "WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nA subtitle cue.\n"),
+  }));
+  const originalInfo = console.info;
+  console.info = () => {};
+  let result;
+  try { result = await preflight(candidate.id); } finally { console.info = originalInfo; }
+  assert.equal(result.ok, false);
+  assert.equal(result.verified, false);
+  assert.equal(result.code, "not_media");
+  assert.equal(result.diagnostic.stage, "first_media");
+  assert.equal(result.diagnostic.observedInPlayer, true);
+});
+
+test("AES-128 key verification uses exact observed context without exposing key or signed URLs", async () => {
+  const { createCipheriv } = require("node:crypto");
+  const streams = require("../../../src/main/downloader/streamCandidates");
+  const candidate = captured("https://root.example/video.m3u8?root-secret=private");
+  const material = Buffer.from("0123456789abcdef");
+  const bytes = Buffer.alloc(188 * 8, 0x2a);
+  for (let packet = 0; packet < 8; packet++) {
+    bytes[packet * 188] = 0x47;
+    bytes[packet * 188 + 3] = 0x10;
+  }
+  const cipher = createCipheriv("aes-128-cbc", material, Buffer.alloc(16));
+  const ciphertext = Buffer.concat([cipher.update(bytes), cipher.final()]);
+  const keyUrl = "https://key.example/aes.bin?key-secret=private";
+  recordObservedRequest({ url: keyUrl, webContentsId: 909,
+    requestHeaders: { Authorization: "key-context-private" } });
+  streams.resolveCandidate(candidate.id).requestHeaders = { Authorization: "root-context-private" };
+  const preflight = loadPreflight(async (url, owner, options) => {
+    if (url.includes("video.m3u8")) return { statusCode: 200, headers: {},
+      body: Buffer.from('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="' + keyUrl + '"\n#EXTINF:6,\nhttps://media.example/first.ts') };
+    if (url === keyUrl) {
+      assert.equal(options.maxBytes, 17);
+      assert.equal(streams.requestContextForUrl(owner, url).requestHeaders.Authorization, "key-context-private");
+      assert.equal(streams.requestContextForUrl(owner, "https://unknown.example/key.bin").requestHeaders.Authorization, undefined);
+      return { statusCode: 200, headers: {}, body: material };
+    }
+    return { statusCode: 200, headers: { "content-type": "text/html" }, body: ciphertext };
+  });
+  const logs = [], originalInfo = console.info;
+  console.info = (...args) => logs.push(args.join(" "));
+  let result;
+  try { result = await preflight(candidate.id); } finally { console.info = originalInfo; }
+  assert.equal(result.ok, true);
+  assert.equal(result.verified, true);
+  assert.equal(result.encrypted, true);
+  assert.equal(result.diagnostic.stage, "first_media");
+  assert.doesNotMatch(JSON.stringify(result) + logs.join(" "), /root-secret|key-secret|key-context-private|root-context-private|0123456789abcdef/);
+});
+
+test("key redirects stay denied through the existing native failing-stage path", async () => {
+  const candidate = captured("https://root.example/video.m3u8");
+  const preflight = loadPreflight(async (url) => {
+    if (url.includes("video.m3u8")) return { statusCode: 200, headers: {},
+      body: Buffer.from('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://key.example/aes.bin?secret=private"\n#EXTINF:6,\nfirst.ts') };
+    if (url.includes("aes.bin")) throw new Error("redirect rejected: https://key.example/aes.bin?secret=private");
+    return { statusCode: 200, headers: { "content-type": "text/html" }, body: Buffer.alloc(4096, 0x2a) };
+  });
+  const originalInfo = console.info;
+  console.info = () => {};
+  let result;
+  try { result = await preflight(candidate.id); } finally { console.info = originalInfo; }
+  assert.equal(result.ok, false);
+  assert.equal(result.verified, false);
+  assert.equal(result.code, "redirect_denied");
+  assert.equal(result.diagnostic.stage, "hls_key");
+  assert.equal(result.diagnostic.host, "key.example");
+  assert.doesNotMatch(JSON.stringify(result), /secret=private/);
+});

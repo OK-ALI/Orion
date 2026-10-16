@@ -1,0 +1,18 @@
+.download-step-rail { display: flex; gap: 14px; list-style: none; padding: 0; margin: 24px 0; }
+.download-step-rail li { display: flex; align-items: center; gap: 8px; flex: 1; color: var(--text3); font-size: 11px; font-weight: 700; letter-spacing: .06em; }
+.download-step-rail li span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface2); }
+.download-step-rail li[aria-current] { color: var(--text); }
+.download-step-rail li[aria-current] span { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.download-ready-summary { border: 1px solid var(--border); border-radius: 12px; padding: 8px 15px; background: var(--surface-translucent); }
+.download-ready-summary div { display: flex; justify-content: space-between; gap: 20px; padding: 10px 0; }
+.download-ready-summary div + div { border-top: 1px solid var(--border); }
+.download-ready-summary dt { color: var(--text3); font-size: 12px; }
+.download-ready-summary dd { margin: 0; text-align: right; color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
+.download-form-grid[hidden] { display: none; }
+
+.download-options { display: grid; gap: 16px; }
+.download-playing-source { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-translucent); color: var(--text2); font-size: 12px; line-height: 1.4; }
+.download-playing-source svg { flex: 0 0 auto; }
+.download-playing-source span { min-width: 0; overflow-wrap: anywhere; }
+.download-playing-source strong { color: var(--text); font-weight: 600; }
+.download-options + .download-form-grid { margin-top: 16px; }

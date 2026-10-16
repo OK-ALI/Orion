@@ -44,12 +44,13 @@ export function shouldHandleWebviewLoadFailure(event) {
 export async function seekWebviewToPosition(
   webview,
   seconds,
-  { attempts = 75, delayMs = 400, stabilizeMs = 12000 } = {},
+  { attempts = 75, delayMs = 400, stabilizeMs = 12000, isCurrent = () => true } = {},
 ) {
   const target = Math.max(0, Math.floor(Number(seconds) || 0));
   let firstAppliedAt = 0;
 
   for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (!isCurrent()) return false;
     const webContentsId = getReadyWebContentsId(webview);
     if (!webContentsId) {
       if (attempt < attempts - 1) {
@@ -65,6 +66,7 @@ export async function seekWebviewToPosition(
       } catch {}
     }
 
+    if (!isCurrent()) return false;
     const now = Date.now();
     const elapsedSeconds = firstAppliedAt
       ? Math.max(0, (now - firstAppliedAt) / 1000)
@@ -101,6 +103,7 @@ export async function seekWebviewToPosition(
           webContentsId,
           `intentSeek:${target}`,
         );
+        if (!isCurrent()) return false;
         if (result?.ok) {
           firstAppliedAt = Date.now();
           progress = result;
