@@ -43,3 +43,13 @@ test('Feedback validates bounded renderer input and never accepts renderer follo
   assert.equal(validateDraft({...problem,replyEmail:'unfinished@'}).replyEmail,'unfinished@');
   assert.throws(()=>validateDraft({...problem,message:'x'.repeat(6001)}),/INVALID/);
 });
+
+test('a full bounded History and maximum screenshot still persist the frozen retry across restart',async()=>{
+  const fixture=encryptedStore(),seed=fixture.store.read();
+  seed.receipts=Array.from({length:50},(_,index)=>({feedbackId:'ORN-FB-'+index.toString(16).toUpperCase().padStart(24,'0'),followupToken:'b'.repeat(64),at:Date.now(),type:'idea',area:'Other',subject:'s'.repeat(120),message:'m'.repeat(6000),usefulness:'u'.repeat(3000)}));fixture.store.save(seed);
+  const service=createFeedbackService({store:fixture.store,version:'4.0.0',device:'Windows',enabled:true,fetchImpl:async()=>{throw Error('offline');}});
+  service.begin({area:'Settings'});service.saveDraft(problem);service.screenshot('/9j/'+ 'A'.repeat(959996));
+  await assert.rejects(service.send(),/UNCONFIRMED/);
+  const restarted=createFeedbackService({store:createFeedbackStore(fixture),version:'4.0.0',device:'Windows'});
+  assert.equal(restarted.get().draft.frozen,true);assert.equal(restarted.get().receipts.length,50);assert.equal(restarted.get().draft.screenshot.length,960000);
+});

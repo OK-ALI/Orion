@@ -77,9 +77,13 @@ describe('Completed TV/Anime download hierarchy', () => {
     const view = render(<DownloadsPage {...props} />);
     fireEvent.change(screen.getByPlaceholderText('Search downloads'), { target: { value: 'hidden' } });
     view.rerender(<DownloadsPage {...props} highlightId="2" />);
+    const highlighted = document.querySelector('[data-download-id="2"]');
+    const scroll = vi.fn(); highlighted.scrollIntoView = scroll;
     await waitFor(() => expect(groupButton()).toHaveAttribute('aria-expanded', 'true'));
     expect(screen.getByPlaceholderText('Search downloads')).toHaveValue('');
     expect(document.querySelector('[data-download-id="2"]')).toHaveClass('highlighted');
+    await waitFor(() => expect(props.onClearHighlight).toHaveBeenCalledOnce());
+    expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
   });
   it('joins an episode to its title only after native completion without losing the other task', () => {
     const one = episode('1'), two = episode('2', { status: 'processing', progress: 99 });
