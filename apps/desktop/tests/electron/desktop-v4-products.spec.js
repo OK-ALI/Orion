@@ -3,9 +3,9 @@ const {test,expect,_electron:electron}=require('@playwright/test');
 const desktop=path.resolve(__dirname,'../..');
 async function launch(profile){
   const app=await electron.launch({args:[desktop,'--user-data-dir='+profile],timeout:30000});
-  const page=await app.firstWindow();await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.hide()));
+  const page=await app.firstWindow();await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>{w.webContents.setBackgroundThrottling(false);w.showInactive();}));
   await page.waitForFunction(()=>!!window.electron?.feedbackState);
-  await page.evaluate(()=>{localStorage.setItem('orion.sidebar.cinema.mode','pinned');localStorage.setItem('orion.sidebar.music.mode','pinned');localStorage.setItem('orion_google_auth_skipped','true');});
+  await page.evaluate(()=>{localStorage.setItem('orion.desktop.welcome.major.v1',JSON.stringify({schema:1,major:4}));localStorage.setItem('orion.sidebar.cinema.mode','pinned');localStorage.setItem('orion.sidebar.music.mode','pinned');localStorage.setItem('orion_google_auth_skipped','true');});
   await page.reload();await page.waitForTimeout(1600);
   const skip=page.getByRole('button',{name:'Skip / Use Offline',exact:true});if(await skip.isVisible().catch(()=>false))await skip.click();
   return {app,page};

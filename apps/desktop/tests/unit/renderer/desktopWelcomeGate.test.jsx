@@ -1,5 +1,5 @@
 import React,{useEffect} from 'react';
-import {fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {describe,it,expect,vi} from 'vitest';
 import WelcomeGate from '../../../src/renderer/app/welcome/WelcomeGate';
 import {snapshotWelcomeAudience,welcomeCompleted,WELCOME_KEY,getWelcomeDestination} from '../../../src/renderer/app/welcome/welcomeState';
@@ -14,6 +14,14 @@ describe('Adaptive v4 startup ownership',()=>{
     await screen.findByRole('heading',{name:'Welcome to Orion 4.0'});expect(mount).not.toHaveBeenCalled();expect(welcomeCompleted()).toBe(false);expect(window.electron.feedbackState).not.toHaveBeenCalled();view.unmount();
     render(<WelcomeGate audience="upgrader"><Media/></WelcomeGate>);await screen.findByRole('heading',{name:'Welcome to Orion 4.0'});
     fireEvent.click(screen.getByRole('button',{name:'Continue to Orion'}));await screen.findByText('Home media');expect(welcomeCompleted()).toBe(true);expect(mount).toHaveBeenCalledOnce();
+  });
+  it('keeps Home unmounted when native startup identity is delayed beyond its retry timeout',async()=>{
+    vi.useFakeTimers();let resolve;window.electron={getAppVersion:()=>new Promise(done=>resolve=done)};
+    try{render(<WelcomeGate audience="new"><div>Home media</div></WelcomeGate>);
+      await act(async()=>vi.advanceTimersByTimeAsync(5000));expect(screen.queryByText('Home media')).toBeNull();
+      expect(screen.getByRole('button',{name:'Try again'})).toBeVisible();
+      await act(async()=>resolve('4.0.0'));expect(screen.getByRole('heading',{name:'Two worlds. One Orion.'})).toBeVisible();expect(screen.queryByText('Home media')).toBeNull();
+    }finally{vi.useRealTimers();}
   });
   it('does not repeat for a patch release and keeps completion local',async()=>{
     localStorage.setItem(WELCOME_KEY,JSON.stringify({schema:1,major:4}));window.electron={getAppVersion:async()=> '4.0.1'};

@@ -11,15 +11,15 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
 }
 
-test("Desktop preparation preserves its baseline identity and the published Mobile v4 identity", () => {
+test("Desktop v4 qualification preserves root and published Mobile identity", () => {
   const desktopPackage = readJson(path.join(desktopRoot, "package.json"));
   const rootPackage = readJson(path.join(repoRoot, "package.json"));
   const packageLock = readJson(path.join(repoRoot, "package-lock.json"));
   const mobilePackage = readJson(path.join(repoRoot, "apps/mobile/package.json"));
   const mobileApp = readJson(path.join(repoRoot, "apps/mobile/app.json"));
 
-  assert.equal(desktopPackage.version, "3.2.1");
-  assert.equal(packageLock.packages["apps/desktop"].version, "3.2.1");
+  assert.equal(desktopPackage.version, "4.0.0");
+  assert.equal(packageLock.packages["apps/desktop"].version, "4.0.0");
 
   assert.equal(rootPackage.version, "3.2.1");
   assert.equal(packageLock.version, "3.2.1");
