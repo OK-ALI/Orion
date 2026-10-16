@@ -2,23 +2,25 @@ const crypto=require('node:crypto');
 const {validateDraft,safeContext,publicReceipt}=require('./model');
 const config=require('./config');
 const DAY=86400000;
+const SAFE_PROVIDERS=new Set(['vixsrc','vidsrc','vidlink','111movies','vidnest','vidsrc-ir','cinesrc','aniembed','anilink']);
 function createFeedbackService({store,version,device,fetchImpl=fetch,enabled=config.productionEnabled,now=Date.now}) {
   let state=store.read(), inFlight=null;
+  const sessionKey=crypto.randomUUID();
   state.previousSession=state.session?.state==='active'?{at:state.session.at,area:state.session.area,state:'interrupted'}:state.previousSession;
   state.session={at:now(),area:'Home',state:'active'};store.save(state);
   const commit=()=>store.save(state);
   const response=()=>({draft:state.draft?{...state.draft,frozen:!!state.draft.frozen,privateBody:undefined,parentToken:undefined}:null,
     receipts:state.receipts.map(publicReceipt),available:enabled});
   function event(area,code,provider) {
-    const value={at:now(),area:safeContext({area}).area,event:'state',code:/^[A-Z][A-Z0-9_]{0,63}$/.test(code)&&!/(TOKEN|SECRET|PASSWORD|AUTHORIZATION|API_KEY|COOKIE)/.test(code)?code:'UNAVAILABLE'};
-    if (/^[a-z0-9-]{1,40}$/.test(provider||''))value.provider=provider;
+    const value={sessionKey,at:now(),area:safeContext({area}).area,event:'state',code:/^[A-Z][A-Z0-9_]{0,63}$/.test(code)&&!/(TOKEN|SECRET|PASSWORD|AUTHORIZATION|API_KEY|COOKIE)/.test(code)?code:'UNAVAILABLE'};
+    if (SAFE_PROVIDERS.has(provider))value.provider=provider;
     state.events=[...state.events.filter(e=>e.at>now()-DAY),value].slice(-120);
     state.session={at:now(),area:value.area,state:'active'};commit();
   }
   function preview() {
     const draft=state.draft;if(!draft)return null;
     const diagnostics={schema:1,capturedAt:now(),app:{version,platform:'windows',device},context:draft.context,
-      events:state.events.filter(e=>e.at>now()-DAY && e.area===draft.area).slice(-40),
+      events:state.events.filter(e=>e.at>now()-DAY && e.area===draft.area && (draft.includePrevious || e.sessionKey===sessionKey)).slice(-40).map(({sessionKey,...safe})=>safe),
       ...(draft.includePrevious&&state.previousSession?{previousSession:state.previousSession}:{})};
     return {severity:draft.severity,included:!!draft.includeDiagnostics,diagnostics};
   }
@@ -57,8 +59,10 @@ function createFeedbackService({store,version,device,fetchImpl=fetch,enabled=con
         ...(draft.replyEmail?{replyEmail:draft.replyEmail}:{}),...(draft.parentId?{parentId:draft.parentId,followupToken:draft.parentToken}:{}),
         ...(draft.includeDiagnostics?{diagnostics:preview().diagnostics}:{}),...(draft.screenshot?{screenshot:draft.screenshot}:{})};
       if(JSON.stringify(body.diagnostics||{}).length>48000)throw Error('INVALID');
-      draft.privateBody=JSON.stringify(body);draft.frozen=true;commit();
+      draft.privateBody=JSON.stringify(body);draft.frozen=true;
     }
+    // Every attempt must durably preserve its frozen identity before any network work.
+    commit();
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
     try {
       const res=await fetchImpl(config.endpoint,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},
@@ -71,8 +75,11 @@ function createFeedbackService({store,version,device,fetchImpl=fetch,enabled=con
       const receipt={feedbackId:result.feedbackId,followupToken:result.followupToken,at:now(),type:draft.type,area:draft.area,
         subject:draft.subject,message:draft.message,usefulness:draft.usefulness,severity:draft.type==='problem'?draft.severity:undefined,
         parentId:draft.parentId,diagnosticsIncluded:draft.includeDiagnostics,screenshotIncluded:!!draft.screenshot};
-      state.receipts=[receipt,...state.receipts.filter(r=>r.feedbackId!==receipt.feedbackId)].slice(0,50);state.draft=null;commit();
-      event(receipt.area,'FEEDBACK_SENT');return {...response(),sent:publicReceipt(receipt)};
+      const previous=state;
+      state={...state,receipts:[receipt,...state.receipts.filter(r=>r.feedbackId!==receipt.feedbackId)].slice(0,50),draft:null};
+      try{commit();}catch(error){state=previous;throw error;}
+      try{event(receipt.area,'FEEDBACK_SENT');}catch{}
+      return {...response(),sent:publicReceipt(receipt)};
     }catch(error){event(draft.area,'FEEDBACK_SEND_UNCONFIRMED');throw Error(['RATE_LIMITED','EXPIRED','UNCONFIRMED'].includes(error.message)?error.message:'UNCONFIRMED');}
     finally{clearTimeout(timer);}
   }

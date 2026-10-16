@@ -1,3 +1,4 @@
+import { useAnimeStartupPlayback } from '../../anime/hooks/useAnimeStartupPlayback';
 import {
   useState,
   useEffect,
@@ -98,6 +99,7 @@ export function useTVWebview(context) {
     playing, sourceId: playerSource, mediaType: isAnime ? "anime" : "tv", resetKey: context.anime?.active ? currentProgressKey + ':' + dubMode + ':' + context.anime.url : currentProgressKey, viewingKey: currentProgressKey,
     webviewRef, durationRef, lastKnownTimeRef, setWebviewLoading, setShowFailoverPrompt,
   });
+  useAnimeStartupPlayback({ anime: context.anime, sourceId: playerSource, playing, webviewRef, playbackIntentRef });
   const automaticFailoverRef = useRef(null);
   const startupTimeoutMs = sourceStartupTimeoutMs(playerSource);
   // Check if currently-playing episode is already downloaded or downloading

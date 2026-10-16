@@ -53,3 +53,38 @@ test('a full bounded History and maximum screenshot still persist the frozen ret
   const restarted=createFeedbackService({store:createFeedbackStore(fixture),version:'4.0.0',device:'Windows'});
   assert.equal(restarted.get().draft.frozen,true);assert.equal(restarted.get().receipts.length,50);assert.equal(restarted.get().draft.screenshot.length,960000);
 });
+
+test('previous-session diagnostic events require explicit inclusion and internal session ownership never leaves storage',()=>{
+  const fixture=encryptedStore();let service=createFeedbackService({store:fixture.store,version:'4.0.0',device:'Windows'});
+  service.begin({area:'Settings'});service.saveDraft(problem);service.event('Settings','PREVIOUS_CONTROLLED_FAILURE');service.stop();
+  service=createFeedbackService({store:createFeedbackStore(fixture),version:'4.0.0',device:'Windows'});
+  service.event('Settings','CURRENT_CONTROLLED_FAILURE');
+  assert.deepEqual(service.preview().diagnostics.events.map(e=>e.code),['CURRENT_CONTROLLED_FAILURE']);
+  service.saveDraft({...problem,includePrevious:true});
+  assert.deepEqual(service.preview().diagnostics.events.map(e=>e.code),['PREVIOUS_CONTROLLED_FAILURE','CURRENT_CONTROLLED_FAILURE']);
+  assert.ok(service.preview().diagnostics.events.every(e=>!Object.hasOwn(e,'sessionKey')));
+});
+
+test('diagnostics include only known provider identities rather than arbitrary renderer supplied strings',()=>{
+  const service=createFeedbackService({store:encryptedStore().store,version:'4.0.0',device:'Windows'});service.begin({area:'Settings'});service.saveDraft(problem);
+  service.event('Settings','SOURCE_FAILED','aniembed');service.event('Settings','SOURCE_FAILED','arbitrary-lowercase-value');
+  const events=service.preview().diagnostics.events;assert.equal(events[0].provider,'aniembed');assert.equal(events[1].provider,undefined);
+});
+
+
+test('a failed frozen-state write prevents every network attempt until storage recovers',async()=>{
+ const fixture=encryptedStore();let fail=false,requests=0;
+ const store={read:()=>fixture.store.read(),save:value=>{if(fail&&value.draft?.frozen)throw Error('STORAGE_UNAVAILABLE');return fixture.store.save(value);}};
+ const service=createFeedbackService({store,version:'4.0.0',device:'Windows',enabled:true,fetchImpl:async()=>{requests++;return accepted();}});
+ service.begin({area:'Settings'});service.saveDraft(problem);fail=true;
+ await assert.rejects(service.send(),/STORAGE_UNAVAILABLE/);await assert.rejects(service.send(),/STORAGE_UNAVAILABLE/);assert.equal(requests,0);
+ fail=false;await service.send();assert.equal(requests,1);assert.equal(service.get().receipts.length,1);
+});
+test('a failed receipt write retains the accepted frozen identity for an idempotent retry',async()=>{
+ const fixture=encryptedStore(),bodies=[];let failReceipt=true;
+ const store={read:()=>fixture.store.read(),save:value=>{if(failReceipt&&value.draft===null&&value.receipts.length){failReceipt=false;throw Error('STORAGE_UNAVAILABLE');}return fixture.store.save(value);}};
+ const service=createFeedbackService({store,version:'4.0.0',device:'Windows',enabled:true,fetchImpl:async(_url,options)=>{bodies.push(options.body);return accepted();}});
+ service.begin({area:'Settings'});service.saveDraft(problem);await assert.rejects(service.send(),/UNCONFIRMED/);
+ assert.equal(service.get().draft.frozen,true);assert.equal(service.get().receipts.length,0);await service.send();
+ assert.equal(bodies.length,2);assert.equal(bodies[0],bodies[1]);assert.equal(service.get().receipts.length,1);
+});

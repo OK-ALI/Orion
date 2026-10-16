@@ -1,3 +1,4 @@
+import { useAnimeStartupPlayback } from '../../anime/hooks/useAnimeStartupPlayback';
 import {
   useState,
   useEffect,
@@ -86,6 +87,7 @@ export function useMovieWebview(context) {
     playing, sourceId: playerSource, mediaType: "movie", resetKey: context.anime?.active ? item.id + ':' + dubMode + ':' + context.anime.url : item.id, viewingKey: progressKey, webviewRef,
     lastKnownTimeRef, setWebviewLoading, setShowFailoverPrompt,
   });
+  useAnimeStartupPlayback({ anime: context.anime, sourceId: playerSource, playing, webviewRef, playbackIntentRef });
   const automaticFailoverRef = useRef(null);
   const startupTimeoutMs = sourceStartupTimeoutMs(playerSource);
 

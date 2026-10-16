@@ -37,6 +37,8 @@ export function parseReleaseNotes(value: string): NoteBlock[] {
     const line = raw.trim();
     if (/^```/.test(line)) { flush(); fenced = !fenced; continue; }
     if (fenced) continue;
+    // Tables are outside the bounded native subset; never expose their Markdown shell.
+    if (/^\|.*\|$/.test(line)) { flush(); continue; }
     if (!line || /^([-*_])\1{2,}$/.test(line)) { flush(); continue; }
     const heading = line.match(/^(#{1,3})\s+(.+)$/);
     const bullet = line.match(/^(?:[-*+]|\d+[.)])\s+(.+)$/);

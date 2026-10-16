@@ -10,10 +10,14 @@ describe('Orion Release Notes presentation',()=>{
     const blocks=parseReleaseNotes('# Release\n\n<script>alert(1)</script>\n![image](https://example.com/tracker.png)\n- **Useful** change\n\n'+String.fromCharCode(96).repeat(3)+'js\nsecret code\n'+String.fromCharCode(96).repeat(3));
     expect(JSON.stringify(blocks)).not.toContain('<script>');expect(JSON.stringify(blocks)).not.toContain('tracker.png');expect(JSON.stringify(blocks)).not.toContain('secret code');
   });
+  it('omits unsupported table syntax while retaining nearby native notes',()=>{
+    const blocks=parseReleaseNotes('# Release\n\n| Platform | Artifact |\n| --- | --- |\n| Android | sample.apk |\n\n- A useful change');
+    expect(JSON.stringify(blocks)).not.toContain('sample.apk');expect(blocks.at(-1).kind).toBe('bullet');
+  });
   it('opens native headings/lists, routes only safe external links and restores focus on Escape',async()=>{
     window.electron={openExternal:vi.fn()};const {container}=render(<ReleaseNotesButton platform="mobile" version="4.0.0" notes={'# Stories\n## Features\n- **Clips**\n- [Official](https://github.com/OK-ALI/Orion/releases)\n![remote](https://example.com/x.png)'}/>);
     const button=screen.getByRole('button',{name:/View Release Notes/});button.focus();fireEvent.click(button);
-    expect(screen.getByRole('dialog')).toBeVisible();expect(screen.getByRole('heading',{name:'Features'})).toBeVisible();expect(container.querySelectorAll('li')).toHaveLength(2);expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByRole('dialog')).toBeVisible();expect(screen.getByRole('heading',{name:'Features'})).toBeVisible();expect(screen.getByRole('dialog').querySelectorAll('li')).toHaveLength(2);expect(screen.getByRole('dialog').querySelector('img')).toBeNull();
     fireEvent.click(screen.getByRole('link',{name:'Official'}));expect(window.electron.openExternal).toHaveBeenCalledWith('https://github.com/OK-ALI/Orion/releases');
     fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());expect(button).toHaveFocus();
   });

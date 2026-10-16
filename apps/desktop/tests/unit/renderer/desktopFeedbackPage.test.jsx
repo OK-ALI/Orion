@@ -12,7 +12,7 @@ function bridge(){let current={draft:{...draft},receipts:[],available:true};
 describe('Desktop Feedback form (mocked transport)',()=>{
   it('shows selected severity and safe event information before sending',async()=>{
     bridge();render(<FeedbackPage onBack={()=>{}}/>);await screen.findByLabelText('Title');fireEvent.click(screen.getByRole('button',{name:'View included information'}));
-    expect(await screen.findByText('Severity: Annoying')).toBeVisible();expect(screen.getByText('CONTROLLED_FAILURE')).toBeVisible();fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText('Severity: Annoying')).toBeVisible();expect(screen.getByText('CONTROLLED_FAILURE')).toBeVisible();expect(screen.getByRole('button',{name:'Close dialog'})).toHaveFocus();fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   });
   it.each(['problem','idea','general'])('renders identical subject and message once for %s confirmation and History',async type=>{
     const api=bridge();render(<FeedbackPage onBack={()=>{}}/>);await screen.findByLabelText('Title');
