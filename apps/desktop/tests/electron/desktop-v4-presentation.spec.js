@@ -4,6 +4,7 @@ const desktop=path.resolve(__dirname,'../..');
 test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled and large sizes',async({},testInfo)=>{
   test.setTimeout(120000);const profile=fs.mkdtempSync(path.join(os.tmpdir(),'orion-v4-presentation-'));
   const evidence={scope:'Isolated Electron production UI; no email submitted',cases:[],pageErrors:[]};let app,page;
+  async function assertBackClear(){const overlap=await page.evaluate(()=>{const back=document.querySelector('.feedback-page-header>button')?.getBoundingClientRect(),orb=document.querySelector('.search-orb')?.getBoundingClientRect();if(!back||!orb||!orb.width)return false;return Math.min(back.right,orb.right)>Math.max(back.left,orb.left)&&Math.min(back.bottom,orb.bottom)>Math.max(back.top,orb.top);});expect(overlap).toBe(false);}
   async function bounds(selector){return page.locator(selector).evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,overflow:node.scrollWidth-node.clientWidth};}));}
   try{
     app=await electron.launch({...(process.env.ORION_QUALIFICATION_EXE?{executablePath:process.env.ORION_QUALIFICATION_EXE}:{}),args:[...(process.env.ORION_QUALIFICATION_EXE?[]:[desktop]),'--orion-electron-test','--user-data-dir='+profile],timeout:30000});page=await app.firstWindow();
@@ -23,7 +24,7 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
       await page.emulateMedia({reducedMotion:scenario.motion?'reduce':'no-preference'});
       const skip=page.getByRole('button',{name:'Skip / Use Offline',exact:true});if(await skip.isVisible().catch(()=>false))await skip.click();
       await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Feedback Center',exact:true}).click();
-      await expect(page.getByRole('heading',{name:'Feedback Center',exact:true})).toBeVisible();
+      await expect(page.getByRole('heading',{name:'Feedback Center',exact:true})).toBeVisible();await assertBackClear();
       for(const label of ['Suggest a Feature','General Feedback','Report a Problem']){
         await page.getByRole('button',{name:label,exact:true}).click();
         await expect(page.getByLabel('Title',{exact:true})).toBeVisible();
@@ -59,7 +60,7 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
       const desktopNotes=page.getByRole('button',{name:/View Release Notes/});await desktopNotes.click();
       await expect(page.getByRole('dialog').locator('.eyebrow')).toHaveText('Orion Desktop 4.0.0');await page.keyboard.press('Escape');await expect(desktopNotes).toBeFocused();
       await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Enter Music Planet',exact:true}).click();await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();
-      await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Feedback Center',exact:true}).click();await expect(page.getByRole('heading',{name:'Feedback Center',exact:true})).toBeVisible();await expect(page.locator('.app-shell')).toHaveClass(/music-world/);
+      await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Feedback Center',exact:true}).click();await expect(page.getByRole('heading',{name:'Feedback Center',exact:true})).toBeVisible();await expect(page.locator('.app-shell')).toHaveClass(/music-world/);await assertBackClear();
       for(const r of await bounds('.feedback-page,.feedback-card,.feedback-page-header button')){expect(r.left).toBeGreaterThanOrEqual(-1);expect(r.right).toBeLessThanOrEqual(await page.evaluate(()=>innerWidth)+1);}
       const musicCapture=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'));fs.writeFileSync(testInfo.outputPath(scenario.name+'-music-feedback-native.png'),Buffer.from(musicCapture,'base64'));
       await page.getByRole('button',{name:'Back',exact:true}).last().click();await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Return to Cinema',exact:true}).click();

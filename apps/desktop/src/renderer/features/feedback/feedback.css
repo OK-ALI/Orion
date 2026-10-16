@@ -22,3 +22,11 @@
 .feedback-history-item{padding:24px 0}.feedback-history-item>p:first-child{color:var(--text2);margin-bottom:6px}.feedback-history-item>.feedback-id{margin-bottom:14px}
 .feedback-type-options .btn,.feedback-actions .btn{min-height:42px}.feedback-dialog header{gap:16px}.feedback-dialog header>button{flex-shrink:0;min-width:44px;min-height:44px}
 @media(max-width:680px){.feedback-page-header{gap:12px}.feedback-card h2{font-size:1.25em}.feedback-history-item{padding:20px 0}}
+
+/* Reserve the existing default Search orb rail without moving the shared orb. */
+.feedback-page-header{padding-right:80px;box-sizing:border-box}
+.feedback-page .eyebrow,.feedback-dialog .eyebrow{color:var(--text2)}
+.feedback-dialog-content>h3{margin:20px 0 8px;line-height:1.3}
+.feedback-dialog-content>h3:first-child{margin-top:0}
+.feedback-dialog-content>p{margin:0 0 12px;line-height:1.6}
+@media(max-width:680px){.feedback-page-header{flex-direction:column;align-items:flex-start}}
