@@ -13,6 +13,10 @@ describe('Desktop official update recovery',()=>{
   expect(officialDesktopUpdateUrl('v4.1.0-preview.2')).toBe(releases+'/tag/v4.1.0-preview.2');
   for(const value of [undefined,'https://evil.test','4.1.0/../../else','javascript:alert(1)',{},'4.1.0?redirect=evil'])expect(officialDesktopUpdateUrl(value)).toBe(releases);
  });
+ it('preserves the exact official tag when its display version is normalized',()=>{
+  for(const tag of ['v4.1','v4.1.0+build.2'])expect(officialDesktopUpdateUrl('4.1.0',releases+'/tag/'+tag)).toBe(releases+'/tag/'+tag);
+  for(const value of ['https://evil.test/tag/v4.1','https://github.com.evil/OK-ALI/Orion/releases/tag/v4.1','http://github.com/OK-ALI/Orion/releases/tag/v4.1','https://user:secret@github.com/OK-ALI/Orion/releases/tag/v4.1',releases+'/download/v4.1/file.exe',releases+'/tag/v4.1?redirect=evil'])expect(officialDesktopUpdateUrl(undefined,value)).toBe(releases);
+ });
  it.each(['Windows installer signing identity verification failed.','Network socket timed out.','Installer could not start.'])('offers recovery after %s without starting another check or install',async error=>{
   window.electron.downloadAndInstallUpdate.mockResolvedValue({ok:false,error});render(<UpdateModal updateInfo={info()} onClose={vi.fn()}/>);
   const install=screen.getByRole('button',{name:'Download & install'});await waitFor(()=>expect(install).toBeEnabled());fireEvent.click(install);

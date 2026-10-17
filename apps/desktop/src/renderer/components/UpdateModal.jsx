@@ -383,7 +383,7 @@ export default function UpdateModal({
             </div>
           )}
 
-          {!busy && (phase === "idle" || phase === "error") && <OfficialUpdateLink version={latest} />}
+          {!busy && (phase === "idle" || phase === "error") && <OfficialUpdateLink version={latest} releaseUrl={updateInfo.url} />}
 
           {/* Buttons */}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 12 }}>

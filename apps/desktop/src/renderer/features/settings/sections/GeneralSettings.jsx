@@ -118,7 +118,7 @@ export function VersionSection() {
               </button>
             )}
           </div>
-          {(result?.error || result?.hasUpdate || result?.updateTransaction?.phase === "failed") && <OfficialUpdateLink version={result?.latest} />}
+          {(result?.error || result?.hasUpdate || result?.updateTransaction?.phase === "failed") && <OfficialUpdateLink version={result?.latest} releaseUrl={result?.url} />}
           <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 10, lineHeight: 1.5 }}>
             Preview widens eligibility to newer preview builds, but never downgrades below the newest Stable release.
           </div>
