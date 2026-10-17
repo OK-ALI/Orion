@@ -1,4 +1,5 @@
-import { AnimeIdentityStatus, AnimeSourceChoices, AnimeVariantControl } from '../../anime/components/AnimeSourceControls';
+import { ANIME_HANDOFF_NOT_READY, captureAnimeHandoff } from '../../anime/services/animeHandoff';
+import { AnimeHandoffNotice, AnimeIdentityStatus, AnimeSourceChoices, AnimeVariantControl } from '../../anime/components/AnimeSourceControls';
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, memo } from "react";
 import { EPISODE_GROUP_IDS, applyEpisodeMapping, buildEpisodeGroupMap } from "../../../shared/utils/episodeMappings";
 import {
@@ -410,6 +411,7 @@ export default function TVPlayerCore({ model }) {
                 )}
 
                 <AnimeIdentityStatus anime={model.anime} selectSource={selectPlayerSource} />
+            <AnimeHandoffNotice error={resolveError} dismiss={() => setResolveError('')} />
             <webview
                   ref={webviewRef}
                   src={
@@ -542,7 +544,7 @@ export default function TVPlayerCore({ model }) {
                       disabled={
                         webviewLoading || !!(isAsync && !resolvedPlayerUrl)
                       }
-                      onClick={() => {
+                      onClick={async () => {
                         const url = isAsync
                           ? resolvedPlayerUrl
                           : getPlaybackUrl(
@@ -556,9 +558,13 @@ export default function TVPlayerCore({ model }) {
                               playerSubLang,
                             );
                         if (!url) return;
-                        switchingToMiniPlayerRef.current = true;
+                    const requiresAnimeHandoff = model.anime?.active && playerSource === 'aniembed';
+                    const handoff = requiresAnimeHandoff ? await captureAnimeHandoff(url, webviewRef.current, window.electron) : null;
+                    if (requiresAnimeHandoff && !handoff) { setResolveError(ANIME_HANDOFF_NOT_READY); return; }
+                    switchingToMiniPlayerRef.current = true;
                         onOpenMiniPlayer?.({
-                          url,
+                      url: handoff?.url || url,
+                      ...(handoff ? { playbackState: handoff.playbackState, sourceId: playerSource } : {}),
                           title: `${item.name ?? item.title ?? "Show"} — S${playerEp?.season}E${playerEp?.episode}`,
                           mediaType: "tv",
                           mediaId: item.id,

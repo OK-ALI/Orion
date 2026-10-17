@@ -9,3 +9,6 @@
   max-height:min(420px,calc(100vh - 32px));
 }
 .source-dropdown--anime .source-dropdown__identity small{white-space:normal;overflow-wrap:anywhere}
+
+.anime-handoff-notice{position:absolute;bottom:16px;left:16px;right:16px;z-index:40;display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text1);font-size:13px;line-height:1.5}
+.anime-handoff-notice span{flex:1 1 180px;overflow-wrap:anywhere}

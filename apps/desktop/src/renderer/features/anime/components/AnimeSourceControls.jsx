@@ -1,3 +1,4 @@
+import {ANIME_HANDOFF_NOT_READY} from '../services/animeHandoff';
 import '../../../styles/anime.css';
 import { DESKTOP_ANIME_SOURCES, DEFAULT_CINEMA_SOURCE_ID } from '../../player/sources/registry';
 export function AnimeSourceChoices({ anime, sourceId, selectSource, close }) {
@@ -22,4 +23,9 @@ export function AnimeVariantControl({ anime }) {
   return <button className="player-overlay-btn" onClick={() => anime.changeVariant(anime.variant === 'sub' ? 'dub' : 'sub')}
     aria-label={'Audio: ' + (anime.variant === 'dub' ? 'Dub' : 'Sub') + '. Switch to ' + (anime.variant === 'sub' ? 'Dub' : 'Sub')}>
     {anime.variant === 'sub' ? 'SUB' : 'DUB'}</button>;
+}
+
+export function AnimeHandoffNotice({error,dismiss}) {
+  if(error!==ANIME_HANDOFF_NOT_READY)return null;
+  return <div className="anime-handoff-notice" role="status"><span>{error}</span><button className="btn btn-secondary btn-sm" aria-label="Dismiss mini-player message" onClick={dismiss}>Dismiss</button></div>;
 }

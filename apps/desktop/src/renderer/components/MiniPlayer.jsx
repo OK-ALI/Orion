@@ -1,3 +1,5 @@
+import {isAniEmbedHandoff} from '../features/anime/services/animeHandoff';
+import {useAnimeHandoffPlayback} from '../features/anime/hooks/useAnimeHandoffPlayback';
 import React, { useState, useEffect, useRef } from "react";
 import { setupAmbientGlow } from "../shared/utils/playerAmbient";
 import { getReadyWebContentsId } from "../features/player/services/webviewLifecycle";
@@ -47,6 +49,7 @@ export default function MiniPlayer({ url, title, context, initialState, subtitle
   onReadyRef.current = onReady;
   const restoreTimersRef = useRef([]);
   const attachmentRef = useRef(null);
+  const animeHandoffCancelRef = useRef(0);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -60,6 +63,7 @@ export default function MiniPlayer({ url, title, context, initialState, subtitle
   }, [active, isLocal, remoteOwnerId, url]);
 
   const clearRestoreTimers = () => {
+    animeHandoffCancelRef.current++;
     restoreTimersRef.current.forEach(window.clearTimeout);
     restoreTimersRef.current = [];
   };
@@ -183,7 +187,7 @@ export default function MiniPlayer({ url, title, context, initialState, subtitle
         setAmbientImage(image);
         if (Array.isArray(colors)) setAmbientColors(colors);
       }, { captureElement: playerRef.current });
-      if (!restoredRef.current && window.electron?.setVideoState) {
+      if (!isAniEmbedHandoff(url, initialState) && !restoredRef.current && window.electron?.setVideoState) {
         restoredRef.current = true;
         const targetId = webContentsIdRef.current;
         const restore = () => !disposed && window.electron.setVideoState(targetId, {
@@ -287,6 +291,8 @@ export default function MiniPlayer({ url, title, context, initialState, subtitle
     const timer = window.setInterval(updatePlaybackState, 1000);
     return () => { disposed = true; window.clearInterval(timer); };
   }, [active, url, isLocal, onProgress]);
+
+  useAnimeHandoffPlayback({url,active,webviewRef,initialState,ownerId:remoteOwnerId,cancelRef:animeHandoffCancelRef});
 
   const snapshot = async () => {
     if (isLocal && nativeVideoRef.current) {

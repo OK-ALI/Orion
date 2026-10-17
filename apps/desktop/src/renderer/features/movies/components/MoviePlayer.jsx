@@ -1,4 +1,5 @@
-import { AnimeIdentityStatus, AnimeSourceChoices, AnimeVariantControl } from '../../anime/components/AnimeSourceControls';
+import { ANIME_HANDOFF_NOT_READY, captureAnimeHandoff } from '../../anime/services/animeHandoff';
+import { AnimeHandoffNotice, AnimeIdentityStatus, AnimeSourceChoices, AnimeVariantControl } from '../../anime/components/AnimeSourceControls';
 import {
   useState,
   useEffect,
@@ -237,6 +238,7 @@ export default function MoviePlayer({ model }) {
             )}
 
             <AnimeIdentityStatus anime={model.anime} selectSource={selectPlayerSource} />
+            <AnimeHandoffNotice error={resolveError} dismiss={() => setResolveError('')} />
             <webview
               ref={webviewRef}
               src={
@@ -367,7 +369,7 @@ export default function MoviePlayer({ model }) {
                     webviewLoading ||
                     !!(sourceIsAsync(playerSource) && !resolvedPlayerUrl)
                   }
-                  onClick={() => {
+                  onClick={async () => {
                     const url = sourceIsAsync(playerSource)
                       ? resolvedPlayerUrl
                       : getPlaybackUrl(
@@ -381,9 +383,13 @@ export default function MoviePlayer({ model }) {
                           playerSubLang,
                         );
                     if (!url) return;
+                    const requiresAnimeHandoff = model.anime?.active && playerSource === 'aniembed';
+                    const handoff = requiresAnimeHandoff ? await captureAnimeHandoff(url, webviewRef.current, window.electron) : null;
+                    if (requiresAnimeHandoff && !handoff) { setResolveError(ANIME_HANDOFF_NOT_READY); return; }
                     switchingToMiniPlayerRef.current = true;
                     onOpenMiniPlayer?.({
-                      url,
+                      url: handoff?.url || url,
+                      ...(handoff ? { playbackState: handoff.playbackState, sourceId: playerSource } : {}),
                       title: item.title,
                       mediaType: "movie",
                       mediaId: item.id,
