@@ -626,7 +626,10 @@ const [details, setDetails] = useState(null);
   // Close source dropdown on scroll or click-outside
   useEffect(() => {
     if (!showSourceMenu) return;
-    const close = () => setShowSourceMenu(false);
+    const close = (event) => {
+      if (event?.target?.closest?.(".source-dropdown--anime")) return;
+      setShowSourceMenu(false);
+    };
     window.addEventListener("scroll", close, { capture: true, passive: true });
     const handleClick = (e) => {
       if (

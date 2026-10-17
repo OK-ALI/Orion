@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, renderHook, waitFor } from '@testing-library/react';
 import { describe,it,expect,vi } from 'vitest';
 import { useMovieController } from '../../../src/renderer/features/movies/hooks/useMovieController';
 import { useTVController } from '../../../src/renderer/features/tv/hooks/useTVController';
@@ -15,6 +15,16 @@ describe('Real Movie/TV controller Anime source initialization',()=>{
       await waitFor(()=>expect(view.result.current.isAnime).toBe(true));
       expect(view.result.current.playerSource).toBe('aniembed');
       expect(view.result.current.getPlaybackUrl('aniembed')).toBe('about:blank');view.unmount();
+    });
+    it(type+' keeps internal Anime-menu scrolling open and preserves General/page dismissal',async()=>{
+      const view=renderHook(()=>hook({item:{id:321,name:'Anime',title:'Anime',original_language:'ja',genre_ids:[16]},progress:{},watched:{},downloads:[]}));
+      const menu=document.createElement('div'),child=document.createElement('button');menu.className='source-dropdown source-dropdown--anime';menu.append(child);document.body.append(menu);
+      try{
+        act(()=>view.result.current.setShowSourceMenu(true));fireEvent.scroll(child);expect(view.result.current.showSourceMenu).toBe(true);
+        fireEvent.scroll(window);expect(view.result.current.showSourceMenu).toBe(false);
+        menu.className='source-dropdown';act(()=>view.result.current.setShowSourceMenu(true));fireEvent.scroll(child);expect(view.result.current.showSourceMenu).toBe(false);
+        menu.className='source-dropdown source-dropdown--anime';act(()=>view.result.current.setShowSourceMenu(true));fireEvent.mouseDown(document.body);expect(view.result.current.showSourceMenu).toBe(false);
+      }finally{view.unmount();menu.remove();}
     });
     it(type+' respects a verified General source for canonical Anime',async()=>{
       rememberSourceAffinity(type==='tv'?'tv_321_s1e1':'movie_321','vidlink');
