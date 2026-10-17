@@ -494,8 +494,8 @@ export default function MoviePlayer({ model }) {
             </div>
             {showSourceMenu && menuPos && (
               <div
-                className="source-dropdown source-dropdown--fixed"
-                style={{ top: menuPos.top, left: menuPos.left }}
+                className={"source-dropdown source-dropdown--fixed" + (model.isAnime ? " source-dropdown--anime" : "")}
+                style={model.isAnime ? { '--anime-menu-top': menuPos.top + 'px', '--anime-menu-left': menuPos.left + 'px' } : { top: menuPos.top, left: menuPos.left }}
                 onClick={(e) => e.stopPropagation()}
               >
                 {model.isAnime && <AnimeSourceChoices anime={model.anime} sourceId={playerSource} selectSource={selectPlayerSource} close={() => setShowSourceMenu(false)} />}

@@ -154,7 +154,7 @@ test("P9.2 updater preserves retryable partials but cleans cancellation and veri
 
 test("P9.2 verifyWindowsAuthenticodeSigner reads signer fingerprint from signed installer", (t) => {
   if (process.platform !== "win32") return t.skip("Requires Windows.");
-  const exePath = path.resolve(__dirname, "../../../release/publish-3.1.0/Orion.Setup.3.1.0.exe");
+  const exePath = process.env.ORION_SIGNED_INSTALLER_FIXTURE || path.resolve(__dirname, "../../../release/publish-3.1.0/Orion.Setup.3.1.0.exe");
   if (!fs.existsSync(exePath)) return t.skip("Requires the signed 3.1.0 installer fixture.");
 
   const { verifyWindowsAuthenticodeSigner } = require("../../../src/main/updates/integrity");
@@ -175,11 +175,12 @@ test("Windows verification isolates system modules and bounds execution", (t) =>
 
 test("Windows verifier checks real product metadata and rejects a modified signed installer", (t) => {
   if (process.platform !== "win32") return t.skip("Requires Windows.");
-  const exePath = path.resolve(__dirname, "../../../release/publish-3.1.0/Orion.Setup.3.1.0.exe");
+  const exePath = process.env.ORION_SIGNED_INSTALLER_FIXTURE || path.resolve(__dirname, "../../../release/publish-3.1.0/Orion.Setup.3.1.0.exe");
   if (!fs.existsSync(exePath)) return t.skip("Requires the signed 3.1.0 installer fixture.");
   const { verifyWindowsAuthenticodeSigner, verifyWindowsProductMetadata } = require("../../../src/main/updates/integrity");
-  assert.equal(verifyWindowsProductMetadata(exePath, "3.1.0"), true);
-  assert.throws(() => verifyWindowsProductMetadata(exePath, "3.2.0"), /product identity verification failed/);
+  const version = process.env.ORION_SIGNED_INSTALLER_VERSION || "3.1.0";
+  assert.equal(verifyWindowsProductMetadata(exePath, version), true);
+  assert.throws(() => verifyWindowsProductMetadata(exePath, "0.0.0"), /product identity verification failed/);
   const data = fixture();
   t.after(() => fs.rmSync(data.folder, { recursive: true, force: true }));
   fs.copyFileSync(exePath, data.filePath);

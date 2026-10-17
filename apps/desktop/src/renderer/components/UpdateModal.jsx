@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import ReleaseNotesButton from "../features/releaseNotes/ReleaseNotesButton";
+import OfficialUpdateLink from "../features/updates/OfficialUpdateLink";
 
 // ── Inline markdown + GitHub formatter ──────────────────────────────
 // Handles: ~~strike~~, **bold**, *italic*, _italic_, `code`,
@@ -15,7 +16,7 @@ import ReleaseNotesButton from "../features/releaseNotes/ReleaseNotesButton";
 function friendlyUpdateError(message) {
   const raw = String(message || "");
   if (/cancel/i.test(raw)) return "Update cancelled.";
-  if (/integrity|sha-?256|signer|signature|size mismatch|verified release/i.test(raw)) {
+  if (/integrity|sha-?256|signer|signing|signature|size mismatch|verif|authenticode|certificate|product identity/i.test(raw)) {
     return "Orion could not verify this update, so automatic installation was stopped.";
   }
   if (/http|network|fetch|socket|timed? ?out|enotfound|econn|offline/i.test(raw)) {
@@ -52,6 +53,8 @@ export default function UpdateModal({
     let mounted = true;
     window.electron.detectUpdateFormat().then((fmt) => {
       if (mounted) setFormat(fmt);
+    }).catch(() => {
+      if (mounted) { setPhase("error"); setErrorMsg("Orion could not prepare this update. Use the official update page to continue."); }
     });
     return () => {
       mounted = false;
@@ -380,8 +383,10 @@ export default function UpdateModal({
             </div>
           )}
 
+          {!busy && (phase === "idle" || phase === "error") && <OfficialUpdateLink version={latest} />}
+
           {/* Buttons */}
-          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 12 }}>
             <button className="btn btn-ghost" onClick={handleCancel}>
               {phase === "downloading" ? "Cancel" : "Close"}
             </button>

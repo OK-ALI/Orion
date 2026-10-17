@@ -17,11 +17,15 @@ function register({ getMainWindow, resetAppData }) {
     return result.canceled ? null : result.filePaths[0];
   });
 
-  ipcMain.handle("open-external", (_, url) => {
+  ipcMain.handle("open-external", async (_, url) => {
     try {
       const parsed = new URL(url);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") shell.openExternal(url);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        await shell.openExternal(url);
+        return;
+      }
     } catch {}
+    return { ok: false };
   });
 
   ipcMain.handle("open-path", (_, filePath) => {

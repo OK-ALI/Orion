@@ -1,6 +1,7 @@
 import { FREQUENCY_OPTIONS } from "../settingsConstants";
 import { useEffect, useRef, useState, useCallback } from "react";
 import ReleaseNotesButton from '../../releaseNotes/ReleaseNotesButton';
+import OfficialUpdateLink from '../../updates/OfficialUpdateLink';
 import UpdateModal from "../../../components/UpdateModal";
 import { storage, STORAGE_KEYS, isElectron } from "../../../services/settingsStore";
 import { checkForUpdates } from "../../../shared/utils/updates";
@@ -117,6 +118,7 @@ export function VersionSection() {
               </button>
             )}
           </div>
+          {(result?.error || result?.hasUpdate || result?.updateTransaction?.phase === "failed") && <OfficialUpdateLink version={result?.latest} />}
           <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 10, lineHeight: 1.5 }}>
             Preview widens eligibility to newer preview builds, but never downgrades below the newest Stable release.
           </div>
