@@ -619,13 +619,14 @@ const [details, setDetails] = useState(null);
   }, []);
 
   const openDownload = useCallback((requestedSource) => {
-    const source = initialDownloadSource("movie", typeof requestedSource === "string" ? requestedSource : playerSource);
+    const source = initialDownloadSource("movie", typeof requestedSource === "string" ? requestedSource : playerSource, typeof requestedSource !== "string");
     if (!source) {
       setDownloadResolutionError("Choose a download-capable source and retry.");
       return;
     }
     downloadRecoveryRef.current = beginDownloadSourceScope(playerSource, downloadTarget ? downloadRecoveryRef.current : null, false);
     downloadRecoveryRef.current.attempted = new Set([source.id]);
+    downloadRecoveryRef.current.lockedSource = typeof requestedSource === "string" && requestedSource ? source.id : null;
     setDownloadConsent(null);
     setPlaying(false);
     setPlayerSource(source.id);

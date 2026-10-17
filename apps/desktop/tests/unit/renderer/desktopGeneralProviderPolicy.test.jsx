@@ -34,19 +34,19 @@ describe("Desktop General provider policy", () => {
   it.each([
     ["vixsrc", "Reliable default"], ["vidlink", "Fast alternative"],
     ["vidnest", "Flexible source"], ["vidsrc-ir", "Slow start, solid"],
-    ["cinesrc", "Smooth resume"], ["111movies", "Streaming only"],
+    ["cinesrc", "Smooth resume"], ["111movies", "Manual source"],
   ])("declares %s short product copy", (id, description) => {
     expect(getSource(id).description).toBe(description);
     expect(PLAYER_SOURCES.find(source => source.id === id).description).toBe(description);
   });
 
-  it("overrides only Desktop streaming-only eligibility and 111Movie label", () => {
-    expect(getSource("111movies")).toMatchObject({ label: "111Movie", supportsDownloads: false, routingMode: "manual-only" });
+  it("allows all visible General download sources without changing shared adapters", () => {
+    expect(getSource("111movies")).toMatchObject({ label: "111Movie", supportsDownloads: true, routingMode: "manual-only" });
     expect(getRegisteredSource("111movies")).toMatchObject({ label: "111Movies", supportsDownloads: true });
-    expect(getSource("vidnest").supportsDownloads).toBe(false);
+    expect(getSource("vidnest").supportsDownloads).toBe(true);
     expect(getEffectivePlayerSources().filter(source => source.supportsDownloads).map(source => source.id))
-      .toEqual(["vixsrc", "vidsrc", "vidlink", "vidsrc-ir", "cinesrc"]);
-    expect(initialDownloadSource("movie", "111movies").id).toBe("vixsrc");
+      .toEqual(["vixsrc", "vidsrc", "vidlink", "111movies", "vidnest", "vidsrc-ir", "cinesrc"]);
+    expect(initialDownloadSource("movie", "111movies").id).toBe("111movies");
     expect(nextDownloadRecoverySource("tv", new Set(["vixsrc", "vidsrc", "vidlink", "vidsrc-ir", "cinesrc"]))).toBeNull();
   });
 
@@ -87,15 +87,15 @@ for (const [label, Player] of [["Movie", MoviePlayer], ["TV", TVPlayerCore]]) {
       expect(screen.getAllByText("Not tested")).toHaveLength(7);
     });
 
-    it.each(["111movies", "vidnest"])("blocks a new %s download without changing the player source", sourceId => {
+    it.each(["111movies", "vidnest"])("opens a %s download without changing the player source", sourceId => {
       const state = model(sourceId);
       const { container } = render(<Player model={state} />);
       const surface = container.querySelector("webview");
       const source = surface.getAttribute("src");
-      const download = screen.getByTitle("Streaming only");
-      expect(download).toBeDisabled();
+      const download = screen.getByTitle("Download");
+      expect(download).toBeEnabled();
       fireEvent.click(download);
-      expect(state.openDownloadFromPlayer).not.toHaveBeenCalled();
+      expect(state.openDownloadFromPlayer).toHaveBeenCalledOnce();
       expect(container.querySelector("webview")).toBe(surface);
       expect(surface.getAttribute("src")).toBe(source);
     });
@@ -119,7 +119,7 @@ for (const [label, Player] of [["Movie", MoviePlayer], ["TV", TVPlayerCore]]) {
   });
 }
 
-describe("Existing Download Modal streaming-only boundary", () => {
+describe("Existing Download Modal Anime capability boundary", () => {
   function setup(sourceIds) {
     const candidates = sourceIds.map((sourceId, index) => ({
       id: "candidate-" + index, sessionId: "current-session",
@@ -137,7 +137,7 @@ describe("Existing Download Modal streaming-only boundary", () => {
     return window.electron;
   }
 
-  it.each(["111movies", "vidnest"])("never verifies or starts a reported-ready %s candidate", async sourceId => {
+  it.each(["aniembed", "anilink"])("never verifies or starts a reported-ready %s candidate", async sourceId => {
     const bridge = setup([sourceId]);
     await act(async () => { await Promise.resolve(); });
     await waitFor(() => expect(bridge.listStreamCandidates).toHaveBeenCalled());
@@ -149,7 +149,7 @@ describe("Existing Download Modal streaming-only boundary", () => {
   });
 
   it("filters streaming-only choices while retaining the verified eligible candidate", async () => {
-    const bridge = setup(["111movies", "vidnest", "vixsrc"]);
+    const bridge = setup(["aniembed", "anilink", "vixsrc"]);
     fireEvent.click(screen.getByRole("button", {name:"Continue"}));
     await screen.findByText("Ready ✓");
     expect(screen.queryByText(/Choose captured source/)).not.toBeInTheDocument();

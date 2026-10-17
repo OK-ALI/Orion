@@ -33,7 +33,7 @@ test("DASH preflight recognizes MPD and rejects known Widevine protection", () =
     body: Buffer.from("<?xml version=\"1.0\"?><MPD><Period /></MPD>"),
   });
   assert.equal(ok.ok, true);
-  assert.equal(ok.strategy, "direct");
+  assert.equal(ok.strategy, "dash-proxy");
 
   const drm = inspectDashProbe({
     statusCode: 200,

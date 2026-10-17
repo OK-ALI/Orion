@@ -6,8 +6,8 @@ const rows=[
   ["vixsrc","https://vixsrc.to/movie/tt0944947","https://vixsrc.to/tv/tt0944947/1/2","url-param",true,"automatic"],
   ["vidsrc","https://vsembed.su/embed/movie/tt0944947","https://vsembed.su/embed/tv/tt0944947/1/2","verified-seek",true,"manual-only"],
   ["vidlink","https://vidlink.pro/movie/1399","https://vidlink.pro/tv/1399/1/2","verified-seek",true,"manual-only"],
-  ["111movies","https://111movies.net/movie/tt0944947","https://111movies.net/tv/tt0944947/1/2","verified-seek",false,"manual-only"],
-  ["vidnest","https://vidnest.fun/movie/1399","https://vidnest.fun/tv/1399/1/2","url-param",false,"manual-only"],
+  ["111movies","https://111movies.net/movie/tt0944947","https://111movies.net/tv/tt0944947/1/2","verified-seek",true,"manual-only"],
+  ["vidnest","https://vidnest.fun/movie/1399","https://vidnest.fun/tv/1399/1/2","url-param",true,"manual-only"],
   ["vidsrc-ir","https://vidsrc.ir/embed/movie/tt0944947","https://vidsrc.ir/embed/tv/tt0944947/1/2","url-param",true,"manual-only"],
   ["cinesrc","https://cinesrc.st/embed/movie/1399","https://cinesrc.st/embed/tv/1399","url-param",true,"manual-only"],
 ];

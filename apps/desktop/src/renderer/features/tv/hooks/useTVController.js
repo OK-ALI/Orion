@@ -681,13 +681,14 @@ const [details, setDetails] = useState(null);
 
   const prepareEpisodeDownload = useCallback((ep, season = selectedSeason, requestedSource) => {
     if (!ep) return;
-    const source = initialDownloadSource("tv", typeof requestedSource === "string" ? requestedSource : playerSource);
+    const source = initialDownloadSource("tv", typeof requestedSource === "string" ? requestedSource : playerSource, typeof requestedSource !== "string");
     if (!source) {
       setDownloadResolutionError("Choose a download-capable source and retry.");
       return;
     }
     downloadRecoveryRef.current = beginDownloadSourceScope(playerSource, downloadTarget ? downloadRecoveryRef.current : null, false);
     downloadRecoveryRef.current.attempted = new Set([source.id]);
+    downloadRecoveryRef.current.lockedSource = typeof requestedSource === "string" && requestedSource ? source.id : null;
     setDownloadConsent(null);
     setPlaying(false);
     setPlayerSource(source.id);
@@ -936,6 +937,6 @@ const [details, setDetails] = useState(null);
     viewModel.verifiedDownloadCandidateId = verifiedDownloadCandidateId;
     viewModel.prepareDownloadSource = sourceId => prepareEpisodeDownload(downloadTarget?.episodeRecord || selectedEp || failedDownloadTarget?.episodeRecord, downloadTarget?.season ?? failedDownloadTarget?.season ?? selectedSeason, sourceId);
     viewModel.voiceBoostState = voiceBoostState;
-    viewModel.retryDownload = () => prepareEpisodeDownload(failedDownloadTarget?.episodeRecord, failedDownloadTarget?.season);
+    viewModel.retryDownload = () => prepareEpisodeDownload(failedDownloadTarget?.episodeRecord, failedDownloadTarget?.season, downloadRecoveryRef.current.lockedSource || undefined);
     return viewModel;
 }

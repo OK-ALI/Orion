@@ -25,7 +25,7 @@ function captured(sourceId, mediaType) {
 }
 
 for (const mediaType of ["movie", "tv"]) {
-  for (const sourceId of ["111movies", "vidnest"]) {
+  for (const sourceId of ["aniembed", "anilink"]) {
     test(sourceId + " " + mediaType + " cannot become a prepared download even with playable captured bytes", async () => {
       const candidate = captured(sourceId, mediaType);
       let fetched = false;
@@ -38,7 +38,7 @@ for (const mediaType of ["movie", "tv"]) {
       assert.doesNotMatch(JSON.stringify(result), /private-test|not-output/);
     });
   }
-  for (const sourceId of ["vixsrc", "vidsrc", "vidlink", "vidsrc-ir", "cinesrc"]) {
+  for (const sourceId of ["vixsrc", "vidsrc", "vidlink", "111movies", "vidnest", "vidsrc-ir", "cinesrc"]) {
     test(sourceId + " " + mediaType + " retains existing native verification", async () => {
       const candidate = captured(sourceId, mediaType);
       let fetched = 0;

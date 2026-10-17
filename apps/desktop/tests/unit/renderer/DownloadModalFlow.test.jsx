@@ -209,7 +209,7 @@ describe("Mobile-referenced Desktop download product flow",()=>{
   it("uses registry download choices and rejects unknown candidate source IDs",async()=>{
     const native=bridge([{...candidate,sourceId:"unknown"}]);render(<DownloadModal {...props}/>);
     const provider=screen.getByRole("combobox",{name:"Provider"});
-    expect(provider).not.toHaveTextContent("111Movie");expect(provider).not.toHaveTextContent("VidNest");
+    expect(provider).toHaveTextContent("111Movie");expect(provider).toHaveTextContent("VidNest");
     expect(provider).toHaveTextContent("VidLink");expect(provider).toHaveTextContent("CineSrc");
     await flush();expect(native.preflightStream).not.toHaveBeenCalled();
   });

@@ -18,11 +18,11 @@ function load(name, mocks) {
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const readyTools = () => ({ exists: true, ytDlp: { path: 'fixture-yt-dlp.exe' }, ffmpeg: { path: 'fixture-ffmpeg.exe' } });
-function fixture(t, { cookies = async () => false, toolStatus = async () => readyTools(), closeOnPause = true } = {}) {
+function fixture(t, { cookies = async () => false, toolStatus = async () => readyTools(), closeOnPause = true, dash = false, proxyFailure = false } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'orion-download-resume-test-'));
   const id = crypto.randomUUID();
   const initial = { id, name: 'Recovery fixture', outputStem: 'Recovery fixture', status: 'paused', progress: 31,
-    lastMessage: 'Paused', m3u8Url: 'https://fixture.invalid/index.m3u8', sourceKind: 'hls', strategy: 'electron-session-proxy',
+    lastMessage: 'Paused', m3u8Url: 'https://fixture.invalid/index.m3u8', sourceKind: dash ? 'dash' : 'hls', strategy: dash ? 'direct-captured-context' : 'electron-session-proxy',
     downloadPath: directory, m3u8Context: { referrer: 'https://fixture.invalid/' }, fragmentConcurrency: 1 };
   fs.writeFileSync(path.join(directory, 'downloads.json'), JSON.stringify([initial]));
   const handlers = new Map(), processes = [], proxies = [], events = [];
@@ -44,6 +44,7 @@ function fixture(t, { cookies = async () => false, toolStatus = async () => read
       const proxy = { url: 'http://127.0.0.1:1/index.m3u8', sourceUrl: url, requestContext, closed: false };
       proxy.close = () => { proxy.closed = true; }; proxies.push(proxy); return proxy;
     } },
+    './dashProxy': { createDashProxy: async (url, requestContext) => { if (proxyFailure) throw Error('Controlled session failure'); const proxy = {url:'http://127.0.0.1:1/manifest.mpd',sourceUrl:url,requestContext,closed:false}; proxy.close=()=>{proxy.closed=true;}; proxies.push(proxy);return proxy; } },
     './requestContext': { exportSessionCookies: cookies },
     './preflight': { preflightCandidate: () => { throw Error('Resume must not acquire a new source'); } },
     './subtitleAsset': { downloadSubtitleFile: () => { throw Error('not used'); } },
@@ -110,4 +111,15 @@ test('closing Orion retains the current task and normalizes it to a resumable re
   await new Promise(resolve => setTimeout(resolve, 40)); app.ipc.loadDownloads();
   assert.equal(app.task().id, app.initial.id); assert.equal(app.task().status, 'paused'); assert.equal(app.task().progress, 31);
   assert.equal((await app.resume()).ok, true); assert.equal(app.processes.length, 2);
+});
+
+test("existing DASH retries keep their source and use the scoped session rather than old direct transport", async t => {
+  const app = fixture(t, {dash:true}); assert.equal((await app.resume()).ok,true);
+  assert.equal(app.proxies[0].sourceUrl,app.initial.m3u8Url);
+  assert.ok(app.processes[0].args.includes("http://127.0.0.1:1/manifest.mpd"));
+  await app.pause(); await new Promise(resolve=>setTimeout(resolve,30)); assert.equal(app.proxies[0].closed,true);
+});
+test("DASH session startup failure stays failed without a direct worker or a different provider",async t=>{
+ const app=fixture(t,{dash:true,proxyFailure:true});assert.equal((await app.resume()).ok,false);
+ assert.equal(app.task().status,"failed");assert.equal(app.processes.length,0);assert.equal(app.task().m3u8Url,app.initial.m3u8Url);
 });

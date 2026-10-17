@@ -2,12 +2,12 @@
 const presentation = Object.freeze({
   vixsrc: Object.freeze({ description: "Reliable default" }),
   vidlink: Object.freeze({ description: "Fast alternative" }),
-  vidnest: Object.freeze({ description: "Flexible source" }),
+  vidnest: Object.freeze({ description: "Flexible source", supportsDownloads: true }),
   "vidsrc-ir": Object.freeze({ description: "Slow start, solid" }),
   cinesrc: Object.freeze({ description: "Smooth resume" }),
-  "111movies": Object.freeze({ label: "111Movie", description: "Streaming only" }),
+  "111movies": Object.freeze({ label: "111Movie", description: "Manual source" }),
 });
-const streamingOnly = Object.freeze(["111movies", "vidnest"]);
+const streamingOnly = Object.freeze(["aniembed", "anilink"]);
 
 function isDesktopStreamingOnlySource(sourceId) {
   return streamingOnly.includes(sourceId);

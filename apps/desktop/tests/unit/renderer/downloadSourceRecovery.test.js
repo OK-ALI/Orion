@@ -52,18 +52,27 @@ describe("download-only source recovery", () => {
 });
 
 describe("Detail download source eligibility", () => {
-  it("tries a selected eligible provider first and substitutes only the eligible automatic provider", () => {
+  it("recaptures an expired explicit source once without ever switching it", () => {
+    const recovery = { ...state(), lockedSource: "vidlink" };
+    expect(advanceDownloadSourceRecovery("tv", "vidlink", { code: "http_403" }, recovery)).toEqual({ action: "refresh" });
+    expect(advanceDownloadSourceRecovery("tv", "vidlink", { code: "http_403" }, recovery).action).toBe("fail");
+    expect(advanceDownloadSourceRecovery("tv", "vidlink", { code: "no_candidate" }, recovery).action).toBe("fail");
+    expect(recovery.attempted).toEqual(new Set(["vixsrc"]));
+  });
+  it("honors an explicit eligible provider and never substitutes an unsupported explicit choice", () => {
     expect(initialDownloadSource("movie", "vidlink").id).toBe("vidlink");
-    for (const id of ["disabled", "111movies", "anime", "unknown"]) {
-      expect(initialDownloadSource("tv", id).id).toBe("vixsrc");
+    for (const id of ["disabled", "anime", "unknown"]) {
+      expect(initialDownloadSource("tv", id)).toBe(null);
+      expect(initialDownloadSource("tv", id, true).id).toBe("vixsrc");
     }
   });
   it("does not silently promote a manual provider when the automatic source is cooling down", () => {
     health.cooling.add("vixsrc");
-    expect(initialDownloadSource("movie", "111movies")).toBe(null);
+    expect(initialDownloadSource("movie", "unknown", true)).toBe(null);
+    expect(initialDownloadSource("movie", "111movies").id).toBe("111movies");
     expect(initialDownloadSource("movie", "vixsrc").id).toBe("vixsrc");
   });
-  it("excludes streaming-only, Anime-only and unsupported media sources from recovery", () => {
+  it("excludes Anime-only, unsupported and unqualified automatic recovery sources from recovery", () => {
     const movieOnly = { id: "movie-only", media: { movie: true, tv: false }, supportsDownloads: true };
     expect(canPrepareDownload(movieOnly, "movie")).toBe(true);
     expect(canPrepareDownload(movieOnly, "tv")).toBe(false);

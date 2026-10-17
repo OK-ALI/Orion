@@ -53,6 +53,19 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("Desktop download entrypoint lifecycle integration", () => {
+  it.each(["movie", "tv"])("does not switch an explicitly selected %s source after failed capture", async kind => {
+    const view = mount(kind, "vixsrc"); await flush();
+    if (kind === "tv") { act(() => view.result.current.startEpisodeDownload({episode_number: 1})); await flush(); }
+    const before = window.electron.beginStreamCapture.mock.calls.length;
+    act(() => kind === "movie" ? view.result.current.openDownload("vidlink") : view.result.current.prepareDownloadSource("vidlink")); await flush();
+    expect(view.result.current.playerSource).toBe("vidlink");
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(view.result.current.downloadConsent).toBe(null);
+    expect(view.result.current.downloadResolutionActive).toBe(false);
+    expect(window.electron.beginStreamCapture.mock.calls.slice(before).map(([args]) => args.sourceId)).toEqual(["vidlink", "vixsrc"]);
+    expect(view.result.current.playing).toBe(false);
+    expect(storage.get(STORAGE_KEYS.PLAYER_SOURCE)).toBe("vixsrc");
+  });
   it.each(["movie","tv"])("reopens %s with its remembered source after transient automatic fallback",async kind=>{
     const view=mount(kind,"vidlink");await flush();
     const open=()=>kind==="movie"?view.result.current.startMoviePlayback(167):view.result.current.startPlayingEp({episode_number:1,name:"Episode one"},167);
@@ -201,13 +214,13 @@ describe("Desktop download entrypoint lifecycle integration", () => {
     expect(view.result.current.downloadResolutionError).not.toMatch(/secret|private/);
   });
 
-  it("uses only the eligible Auto source for an unsupported Detail selection and restores it on close", async () => {
+  it("keeps an explicitly selected General source throughout preparation and restores on close", async () => {
     const view = mount("movie", "111movies");
     await flush();
-    act(() => view.result.current.openDownload());
+    act(() => view.result.current.openDownload("111movies"));
     await flush();
-    expect(view.result.current.playerSource).toBe("vixsrc");
-    expect(view.result.current.downloadTarget.sourceId).toBe("vixsrc");
+    expect(view.result.current.playerSource).toBe("111movies");
+    expect(view.result.current.downloadTarget.sourceId).toBe("111movies");
     expect(storage.get(STORAGE_KEYS.PLAYER_SOURCE)).toBe("111movies");
     act(() => view.result.current.closeDownload());
     await flush();

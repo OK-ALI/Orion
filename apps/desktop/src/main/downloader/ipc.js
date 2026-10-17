@@ -16,6 +16,7 @@ const {
   createHlsProxy,
   getPlayerUserAgent,
 } = require("./hlsProxy");
+const { createDashProxy } = require("./dashProxy");
 const downloadStore = require("./store");
 const { cleanupDownloadTask } = require("./taskCleanup");
 const { preflightCandidate } = require("./preflight");
@@ -255,18 +256,25 @@ function register(getMainWindow, { resetSettingsData } = {}) {
       let hlsProxy = null;
       let downloadUrl = entry.m3u8Url;
       if (
-        (entry.sourceKind || "hls") === "hls" &&
-        entry.strategy === "electron-session-proxy" &&
+        (entry.sourceKind === "dash" || ((entry.sourceKind || "hls") === "hls" && entry.strategy === "electron-session-proxy")) &&
         entry.m3u8Url &&
         /^https?:\/\//i.test(entry.m3u8Url)
       ) {
         try {
-          hlsProxy = await createHlsProxy(entry.m3u8Url, entry.m3u8Context);
+          hlsProxy = await (entry.sourceKind === "dash" ? createDashProxy : createHlsProxy)(entry.m3u8Url, entry.m3u8Context);
           downloadUrl = hlsProxy.url;
           try {
-            fs.appendFileSync(entry.logPath, `Using local HLS proxy: ${downloadUrl}\n`, "utf8");
+            fs.appendFileSync(entry.logPath, `Using scoped ${entry.sourceKind === "dash" ? "DASH" : "HLS"} playback-session transport; track boundary corrections=${hlsProxy.trackBoundaryCorrections || 0}; timing proof=${JSON.stringify(hlsProxy.trackTimingProof || [])}\n`, "utf8");
           } catch {}
         } catch (proxyError) {
+          if (entry.sourceKind === "dash") {
+            entry.status = "failed";
+            entry.lastMessage = "The selected source could not resume its download session. Retry this source.";
+            if (cookiePath) { try { fs.unlinkSync(cookiePath); } catch {} }
+            entry.cookiePath = null; saveDownloads();
+            sendProgress({ id, status: "failed", lastMessage: entry.lastMessage });
+            throw new Error(entry.lastMessage);
+          }
           try {
             fs.appendFileSync(
               entry.logPath,
@@ -480,7 +488,7 @@ function register(getMainWindow, { resetSettingsData } = {}) {
           downloaderEngine: useHelper ? "ext-helper" : "yt-dlp",
           strategy: useHelper
             ? "external-helper"
-            : sourceKind === "hls" && resolvedStrategy === "hls-proxy"
+            : ["hls-proxy", "dash-proxy"].includes(resolvedStrategy)
               ? "electron-session-proxy"
               : "direct-captured-context",
           qualityPreset,
@@ -530,18 +538,26 @@ function register(getMainWindow, { resetSettingsData } = {}) {
         sendProgress({ id, name, status: entry.status, lastMessage: entry.lastMessage });
         let hlsProxy = null;
         let downloadUrl = resolvedM3u8Url;
-        if (!useHelper && sourceKind === "hls" && resolvedStrategy === "hls-proxy" && resolvedM3u8Url && /^https?:\/\//i.test(resolvedM3u8Url)) {
+        if (!useHelper && ["hls-proxy", "dash-proxy"].includes(resolvedStrategy) && resolvedM3u8Url && /^https?:\/\//i.test(resolvedM3u8Url)) {
           try {
-            hlsProxy = await createHlsProxy(resolvedM3u8Url, resolvedM3u8Context);
+            hlsProxy = await (sourceKind === "dash" ? createDashProxy : createHlsProxy)(resolvedM3u8Url, resolvedM3u8Context);
             downloadUrl = hlsProxy.url;
             try {
               fs.appendFileSync(
                 logPath,
-                `Using local HLS proxy: ${downloadUrl}\n`,
+                `Using scoped ${sourceKind === "dash" ? "DASH" : "HLS"} playback-session transport\n`,
                 "utf8",
               );
             } catch {}
           } catch (proxyError) {
+            if (sourceKind === "dash") {
+              entry.status = "failed";
+              entry.lastMessage = "The selected source could not start its download session. Retry this source.";
+              cleanupDownloadTask(entry, { activeProcs, killProcessTree, cleanupTempFiles });
+              saveDownloads();
+              sendProgress({ id, status: entry.status, lastMessage: entry.lastMessage });
+              throw new Error(entry.lastMessage);
+            }
             try {
               fs.appendFileSync(
                 logPath,

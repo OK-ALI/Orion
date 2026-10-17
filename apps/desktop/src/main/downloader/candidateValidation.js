@@ -1,4 +1,5 @@
 const { isObviousMediaSegmentUrl } = require("./mediaSegments");
+const { parseDash } = require("./dashManifest");
 const { transportDeclarations } = require("./hlsAudioAdmission");
 
 function getHeader(headers, name) {
@@ -63,7 +64,10 @@ function inspectDashProbe(response) {
   if (/urn:uuid:(?:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed|9a04f079-9840-4286-ab92-e65be0885f95)/i.test(manifest)) {
     return { ok: false, code: "drm", error: "This DASH stream uses unsupported DRM encryption." };
   }
-  return { ok: true, kind: "dash", strategy: "direct", variants: [], isMaster: true };
+  try { parseDash(manifest); } catch {
+    return { ok: false, code: "unsupported_dash", error: "This source did not provide a supported, unprotected DASH recording." };
+  }
+  return { ok: true, kind: "dash", strategy: "dash-proxy", variants: [], isMaster: true };
 }
 
 function isKnownVideoMagic(body) {
