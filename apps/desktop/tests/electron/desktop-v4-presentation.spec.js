@@ -5,6 +5,7 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
   test.setTimeout(120000);const profile=fs.mkdtempSync(path.join(os.tmpdir(),'orion-v4-presentation-'));
   const evidence={scope:'Isolated Electron production UI; no email submitted',cases:[],pageErrors:[]};let app,page;
   async function assertBackClear(){const overlap=await page.evaluate(()=>{const back=document.querySelector('.feedback-page-header>button')?.getBoundingClientRect(),orb=document.querySelector('.search-orb')?.getBoundingClientRect();if(!back||!orb||!orb.width)return false;return Math.min(back.right,orb.right)>Math.max(back.left,orb.left)&&Math.min(back.bottom,orb.bottom)>Math.max(back.top,orb.top);});expect(overlap).toBe(false);}
+  async function activateSidebar(label){const sidebar=page.locator('.sidebar'),item=sidebar.locator('.sidebar-item').filter({hasText:new RegExp('^'+label+'$')});if(!await sidebar.evaluate(el=>el.classList.contains('pinned-open'))){await page.locator('.sidebar-collapsed-rail').hover();await expect(sidebar).toHaveClass(/peeking/);}await item.hover();await item.click();}
   async function bounds(selector){return page.locator(selector).evaluateAll(nodes=>nodes.map(node=>{const r=node.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,overflow:node.scrollWidth-node.clientWidth};}));}
   try{
     app=await electron.launch({...(process.env.ORION_QUALIFICATION_EXE?{executablePath:process.env.ORION_QUALIFICATION_EXE}:{}),args:[...(process.env.ORION_QUALIFICATION_EXE?[]:[desktop]),'--orion-electron-test','--user-data-dir='+profile],timeout:30000});page=await app.firstWindow();
@@ -44,7 +45,7 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
       await page.keyboard.press('Shift+Tab');await expect(dialog.getByRole('button',{name:'Close',exact:true})).toBeFocused();await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'Close dialog',exact:true})).toBeFocused();
       await page.screenshot({path:testInfo.outputPath(scenario.name+'-diagnostics.png')});await page.keyboard.press('Escape');
       await expect(page.getByRole('button',{name:'View included information'})).toBeFocused();
-      await page.locator('.sidebar').hover();await page.locator('.sidebar-item').filter({hasText:/^Get Orion Mobile$/}).click();
+      await activateSidebar('Get Orion Mobile');
       await page.route('https://api.github.com/**',route=>route.abort('internetdisconnected'));
       const notes=page.getByRole('button',{name:/View Release Notes/});await notes.click();await expect(page.getByText('Orion Mobile 4.0.0',{exact:true})).toBeVisible();
       const headerBefore=await page.locator('.feedback-dialog header').boundingBox();
@@ -56,7 +57,7 @@ test('v4 additions retain spacing, bounds and keyboard flow at compact, scaled a
       const nativeCapture=await app.evaluate(async({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0],image=await w.capturePage();return {png:image.toPNG().toString('base64'),bounds:w.getContentBounds(),size:image.getSize(),scales:image.getScaleFactors(),zoom:w.webContents.getZoomFactor()};});
       fs.writeFileSync(testInfo.outputPath(scenario.name+'-notes-native.png'),Buffer.from(nativeCapture.png,'base64'));delete nativeCapture.png;evidence.cases.push({name:scenario.name+'-capture',metrics:nativeCapture});
       await page.keyboard.press('Escape');await expect(notes).toBeFocused();
-      await page.locator('.sidebar').hover();await page.locator('.sidebar-item').filter({hasText:/^Settings$/}).click();
+      await activateSidebar('Settings');
       const desktopNotes=page.getByRole('button',{name:/View Release Notes/});await desktopNotes.click();
       await expect(page.getByRole('dialog').locator('.eyebrow')).toHaveText('Orion Desktop 4.0.0');await page.keyboard.press('Escape');await expect(desktopNotes).toBeFocused();
       await page.locator('.sidebar').hover();await page.getByRole('button',{name:'Enter Music Planet',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'Music Planet',exact:true})).toBeVisible();
