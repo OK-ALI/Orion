@@ -191,3 +191,18 @@ Actual signed AniEmbed Start Over advances at 1.321879 seconds; Replay Last 30s 
 Preservation verifies 649 unchanged foundation files and 45 explained differences, protected clean released Mobile/tag, unchanged shared runtime and unchanged downloader files outside the six approved repair paths. Root lock changes are limited to the exact Desktop XML parser dependency.
 
 Remaining gates remain honest: AniLink upstream availability/Resume; authenticated Sync and real companion pairing without an available test account/phone; fresh/installed NSIS qualification without an isolated Windows environment; and individual live completed-transfer qualification for the other General sources. Native eligibility is not a claim that every upstream title is available. No release, tag, merge or final seal has been performed. Detailed sanitized evidence remains in private source-download-qualification-summary.json.
+
+
+## Additional signed manual-source live controls — 2026-10-17
+
+Both controls use the exact signed 380694b9 runtime, fresh isolated queues and explicit selections, with no provider fallback. These are independent source results, not substitutions for another provider.
+
+111Movie: PASS. HLS completed 348194455 bytes; SHA-256 ba6208fa4612c917de347c2a3357a815a9b3c54a317269a1bfac48a55de3c2e1; retained provider 111movies. Exit guests 0.
+
+VidNest: FAIL. No completed-transfer claim: Selected-source download admission was not ready: Not available
+This source did not provide downloadable media in time.
+Try again.
+
+The VixSrc Anime control separately returns an upstream HTTP 404 and does not establish General affinity. The independent VidLink Anime control advances real 1416-second content before closing, then restores VidLink as primary after process restart and releases its guest on exit. Earlier stale media and inspector-driver attempts remain visible and are not passes. No additional product implementation, personal installation, account, network settings, cloud infrastructure or published Mobile artifact changed.
+
+The final VidNest control explicitly invokes episode Download → selected VidNest → Prepare. It returns “This source did not provide downloadable media in time.” The recorded request is vidnest and the queue remains empty. Its live completed-transfer gate remains FAIL/open; the underlying provider cause is not independently established. Earlier attempts exercised normal Player recovery, passive capture review, or stopped before Prepare; those driver results remain recorded and are not download passes. Existing Player recovery was deliberately preserved. No qualified security rule was weakened to manufacture a source result.
