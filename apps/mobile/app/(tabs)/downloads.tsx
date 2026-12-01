@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { spacing, radii, fontSizes } from '@orion/shared/tokens';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -53,7 +53,8 @@ export default function DownloadsScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
   const { theme } = useOrionTheme();
-  const { isTablet } = useResponsiveLayout();
+  const { isTablet, isLandscape } = useResponsiveLayout();
+  const phoneLandscape = isLandscape && !isTablet;
   const capability = getMobileDownloadCapability();
   const [jobs, setJobs] = useState(listMobileDownloadJobsV1);
   const [assets, setAssets] = useState(listMobileDownloadAssetsV1);
@@ -61,6 +62,7 @@ export default function DownloadsScreen() {
   const [preferences, setPreferences] = useState<MobileDownloadPreferencesV1>(getMobileDownloadPreferencesV1);
   const [management, setManagement] = useState<{ assetIds: string[] } | null>(null);
   const [localPlaybackError, setLocalPlaybackError] = useState<string | null>(null);
+  const playbackOwner = useRef<{ latestRequest: number } | null>(null);
 
   useEffect(() => subscribeMobileDownloadRepositoryV1((snapshot) => {
     setJobs(snapshot.jobs);
@@ -71,13 +73,45 @@ export default function DownloadsScreen() {
   useEffect(() => subscribeMobileDownloadPreferencesV1(setPreferences), []);
 
   useFocusEffect(useCallback(() => {
+    const owner = { latestRequest: 0 };
+    playbackOwner.current = owner;
     void reconcileNativeDownloadsV1();
-    return undefined;
+    return () => {
+      playbackOwner.current = null;
+      setLocalPlaybackError(null);
+      setManagement(null);
+    };
   }, []));
+
+  const playLocally = (assetId: string) => {
+    const owner = playbackOwner.current;
+    if (!owner) return;
+    // A newer user-initiated attempt supersedes older results within this route visit.
+    const request = ++owner.latestRequest;
+    setLocalPlaybackError(null);
+    void playNativeDownloadAssetLocallyV1(assetId).catch((error: unknown) => {
+      if (playbackOwner.current !== owner || owner.latestRequest !== request) return;
+      setLocalPlaybackError(error instanceof Error ? error.message : 'No compatible local video player is available.');
+    });
+  };
 
   const activeCount = useMemo(() => jobs.filter((job) => ACTIVE_STATES.has(job.state)).length, [jobs]);
   const librarySummary = useMemo(() => deriveMobileDownloadLibrarySummaryV1(assets, offlineEntries), [assets, offlineEntries]);
   const destinationLabel = 'Orion Library';
+  const downloadSettingsAction = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Open download settings"
+      onPress={() => router.push({ pathname: '/(tabs)/settings', params: { section: 'downloads' } })}
+      style={({ pressed }) => [
+        styles.iconButton,
+        phoneLandscape && styles.headerIconButton,
+        { borderColor: theme.border, backgroundColor: pressed ? theme.surfaceHover : theme.elevated },
+      ]}
+    >
+      <Ionicons name="settings-outline" size={19} color={theme.textSecondary} />
+    </Pressable>
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -90,6 +124,8 @@ export default function DownloadsScreen() {
       />
 
       <MobilePageHeader
+        reserveFloatingTriggerInLandscape
+        trailing={phoneLandscape ? downloadSettingsAction : undefined}
         eyebrow="OFFLINE"
         title="Downloads"
         subtitle="Keep verified movies and episodes ready."
@@ -158,17 +194,7 @@ export default function DownloadsScreen() {
             <Text style={[styles.destinationTitle, { color: theme.text }]}>{destinationLabel}</Text>
             <Text style={[styles.body, { color: theme.textSecondary }]}>Quality · {preferences.preferredQuality === 'best' ? 'Best available' : preferences.preferredQuality}</Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open download settings"
-            onPress={() => router.push({ pathname: '/(tabs)/settings', params: { section: 'downloads' } })}
-            style={({ pressed }) => [
-              styles.iconButton,
-              { borderColor: theme.border, backgroundColor: pressed ? theme.surfaceHover : theme.elevated },
-            ]}
-          >
-            <Ionicons name="settings-outline" size={19} color={theme.textSecondary} />
-          </Pressable>
+          {!phoneLandscape && downloadSettingsAction}
         </View>
 
         {jobs.length === 0 && offlineEntries.length === 0 ? (
@@ -243,19 +269,21 @@ export default function DownloadsScreen() {
                 offlineAssetId: assetId,
               },
             })}
-            onPlayLocally={(assetId) => {
-              void playNativeDownloadAssetLocallyV1(assetId).catch((error: unknown) => {
-                setLocalPlaybackError(
-                  error instanceof Error ? error.message : 'No compatible local video player is available.',
-                );
-              });
-            }}
+            onPlayLocally={playLocally}
           />
         )}
       </ScrollView>
 
+      <DownloadManagementSheet
+        visible={isFocused && management !== null}
+        mode="manage"
+        assets={assets}
+        initialAssetIds={management?.assetIds || []}
+        onClose={() => setManagement(null)}
+      />
+
       <OrionDialog
-        visible={Boolean(localPlaybackError)}
+        visible={isFocused && management === null && Boolean(localPlaybackError)}
         title="Play Locally unavailable"
         message={localPlaybackError || 'No compatible local video player is available.'}
         icon="alert-circle-outline"
@@ -263,14 +291,6 @@ export default function DownloadsScreen() {
         actions={[
           { label: 'OK', role: 'primary', onPress: () => setLocalPlaybackError(null) },
         ]}
-      />
-
-      <DownloadManagementSheet
-        visible={management !== null}
-        mode="manage"
-        assets={assets}
-        initialAssetIds={management?.assetIds || []}
-        onClose={() => setManagement(null)}
       />
     </View>
   );
@@ -294,6 +314,7 @@ const styles = StyleSheet.create({
   sectionEyebrow: { fontSize: 9, fontWeight: '900', letterSpacing: 1 },
   destinationTitle: { fontSize: fontSizes.md, fontWeight: '900', marginTop: 3 },
   body: { fontSize: fontSizes.xs, lineHeight: 18, marginTop: 3 },
+  headerIconButton: { width: 48, height: 48, borderRadius: 24 },
   iconButton: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   managementRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] },
   managementButton: { minHeight: 42, borderWidth: 1, borderRadius: radii.full, paddingHorizontal: spacing[3], flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing[2] },

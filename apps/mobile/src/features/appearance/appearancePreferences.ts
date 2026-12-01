@@ -175,8 +175,8 @@ export function prepareAppearancePatch(
 
 export const ADVANCED_THEME_PREFERENCES_KEY = "mobileThemePreferencesV3";
 
-export type MobileAppearanceThemeId = OrionThemeId | "custom-light";
-type AdvancedLightThemeId = LightThemeId | "custom-light";
+export type MobileAppearanceThemeId = OrionThemeId | "custom-light" | "arctic-blue";
+type AdvancedLightThemeId = LightThemeId | "custom-light" | "arctic-blue";
 
 export interface ThemePreferencesV3 {
   schemaVersion: 3;
@@ -194,6 +194,8 @@ export interface ThemePreferencesV3 {
 export type AdvancedAppearanceChoices = Omit<ThemePreferencesV3, "schemaVersion" | "reducedMotion"> & {
   /** A whole-profile reset targets every leaf, including roles originally inherited. Draft only. */
   resetProfiles?: readonly CustomPaletteProfile[];
+  /** A confirmed copy replaces all five Light roles, even if a copied value equals its opening value. */
+  replaceLightPalette?: true;
 };
 export type PreferenceRecovery = { path: string; reason: "missing" | "invalid" };
 type AdvancedThemePreferencesLoad = {
@@ -203,11 +205,11 @@ type AdvancedThemePreferencesLoad = {
 };
 
 export function isMobileAppearanceTheme(value: unknown): value is MobileAppearanceThemeId {
-  return value === "custom-light" || isTheme(value);
+  return value === "custom-light" || value === "arctic-blue" || isTheme(value);
 }
 
 function isAdvancedLightTheme(value: unknown): value is AdvancedLightThemeId {
-  return value === "custom-light" || value === DEFAULT_LIGHT_THEME;
+  return value === "custom-light" || value === "arctic-blue" || value === DEFAULT_LIGHT_THEME;
 }
 
 export function resolveAdvancedThemeSelection(
@@ -219,7 +221,7 @@ export function resolveAdvancedThemeSelection(
 
 /** Keep the Phase 2B editor and schema-1 consumer view on the historical IDs. */
 export function legacyThemeId(theme: MobileAppearanceThemeId): OrionThemeId {
-  return theme === "custom-light" ? DEFAULT_LIGHT_THEME : theme;
+  return theme === "custom-light" || theme === "arctic-blue" ? DEFAULT_LIGHT_THEME : theme;
 }
 
 export function getAdvancedAppearanceChoices(
@@ -408,9 +410,9 @@ export function prepareAdvancedAppearanceWrite(
     }
     return CUSTOM_PALETTE_ROLES.some(role => next[role] !== saved[role]) ? next : saved;
   };
-  const resetLight = edited.resetProfiles?.includes("light") ?? false;
+  const replaceLight = edited.replaceLightPalette || (edited.resetProfiles?.includes("light") ?? false);
   const resetDark = edited.resetProfiles?.includes("dark") ?? false;
-  const light = mergeColors(opening.custom.light, edited.custom.light, current.custom.light, resetLight);
+  const light = mergeColors(opening.custom.light, edited.custom.light, current.custom.light, replaceLight);
   const darkColors = mergeColors(opening.custom.dark.colors, edited.custom.dark.colors, current.custom.dark.colors, resetDark);
   const requestedDarkColor = CUSTOM_PALETTE_ROLES.some(role => {
     const color = edited.custom.dark.colors[role];

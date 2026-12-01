@@ -162,22 +162,26 @@ test("Phase 7 Settings uses a scalable active-only section architecture", () => 
 
 test("Phase 7 theme descriptions and Custom accent derive one live semantic accent family", () => {
   const settings = read("app/(tabs)/settings.tsx");
+  const choices = read("src/features/appearance/appearanceStudioDraft.ts");
   const themeContext = read("src/context/ThemeContext.tsx");
 
   for (const description of [
-    "Orion's cinematic dark signature.",
+    "Orion’s cinematic dark signature.",
     "Pure black tuned for OLED displays.",
     "Warm cinema tones with softer contrast.",
     "Cool blue-gray tones for a calmer screen.",
     "A bright projector-inspired light theme.",
-    "Your accent on Orion's dark canvas.",
+    "Deep navy on a soft, neutral canvas.",
+    "Your colors on Orion’s dark canvas.",
+    "Your colors on Orion’s light canvas.",
   ]) {
-    assert.match(settings, new RegExp(description.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(choices, new RegExp(description.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
 
-  assert.match(settings, /accessibilityHint=\{THEME_DESCRIPTIONS\[id\]\}/);
-  assert.match(settings, /id === "custom" && preferences\.customAccent/);
-  assert.match(settings, /backgroundColor: previewAccent/);
+  assert.match(settings, /accessibilityHint=\{THEME_DETAILS\[id\]\}/);
+  assert.match(settings, /resolveAppliedAppearancePalette\(id, advancedAppearanceChoices\)/);
+  assert.match(settings, /backgroundColor: preview\.accent/);
+  assert.match(themeContext, /resolvePalette\("custom", choices\.custom\.dark\.colors\.accent\)/);
   assert.match(themeContext, /accentSoft: accentSoft\(accent\)/);
   assert.match(themeContext, /onAccent: onAccent\(accent\)/);
   assert.match(themeContext, /const customAccent = value === null \? null : normalizeAccent\(value\)/);

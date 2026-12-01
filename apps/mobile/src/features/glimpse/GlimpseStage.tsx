@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { imgUrl } from '@orion/shared/api';
 import { fontFamilies, radii, spacing } from '@orion/shared/tokens';
 import { useOrionTheme } from '../../context/ThemeContext';
+import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import { glimpseActionLabel, type GlimpseReel } from './glimpseModel';
 import { GlimpseAmbientFrame } from './GlimpseAmbientFrame';
 import type { GlimpsePalette } from './GlimpseAmbientSampler';
@@ -29,7 +30,7 @@ export function GlimpseStage({ reel, active, selected, unavailable, failed, fail
   const mediaBounds = fitGlimpseMedia(bounds, reel.video.dimensions);
   const copy = unavailable ? 'Connect to stream this clip.' : failed ? glimpseFailureCopy(failure)
     : videoState === 'blocked' ? 'Use the video Play control to start.' : null;
-  return <GlimpseAmbientFrame artworkPath={reel.artworkPath} enabled={active && ambientGlow} playing={videoState === 'playing'} reducedMotion={reducedMotion} palette={palette} profile={profile}><View style={[styles.stage, compact && styles.landscapeStage, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
+  return <GlimpseAmbientFrame artworkPath={reel.artworkPath} enabled={active && ambientGlow} playing={videoState === 'playing'} reducedMotion={reducedMotion} palette={palette} profile={profile}><View style={[styles.stage, compact && styles.landscapeStage, { backgroundColor: theme.elevated, borderColor: decorativePresentationBorder(theme) }]}>
     <View style={styles.media} onLayout={event => setBounds(event.nativeEvent.layout)}>
       {!!artwork && <Image accessible={false} source={{ uri: artwork }} resizeMode="contain" style={StyleSheet.absoluteFill} />}
       <LinearGradient pointerEvents="none" colors={['transparent', theme.mediaScrim]} style={StyleSheet.absoluteFill} />

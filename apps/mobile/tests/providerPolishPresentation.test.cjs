@@ -36,7 +36,8 @@ for (const [sourceId, description] of Object.entries(copies)) test(`${sourceId}:
   assert.equal(capability.canTrackProgress, true); assert.equal(capability.automaticTarget, sourceId === 'vixsrc');
 });
 
-const prompt = loader({ 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': rn,
+const prompt = loader({ 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { ...rn, Platform: { OS: 'android' } },
+  'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24 }) },
   '@expo/vector-icons': { Ionicons: 'Icon' }, '../../context/ThemeContext': { useOrionTheme: () => ({ theme: {} }) },
 })('apps/mobile/src/features/playback/ResumePlaybackPrompt.tsx').ResumePlaybackPrompt;
 for (const sourceId of visible) test(`${sourceId}: the established Resume sheet renders only the supported existing actions`, () => {

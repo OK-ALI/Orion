@@ -8,16 +8,49 @@ const load = loader({
   '../hooks/useSystemReducedMotion': {},
 });
 const appearance = 'apps/mobile/src/features/appearance/';
-const { compositePaletteColor, inheritedCustomPalette, paletteColorMatchesScheme, paletteContrast,
+const { ARCTIC_BLUE_COLORS, compositePaletteColor, inheritedCustomPalette, paletteColorMatchesScheme, paletteContrast,
   resolveAdaptiveCustomPalette } = load(appearance + 'customAppearancePalette.ts');
 const { getAdvancedAppearanceChoices, loadAdvancedThemePreferences } = load(appearance + 'appearancePreferences.ts');
-const { ORION_MOBILE_THEMES: presets, resolvePalette, resolveAppliedAppearancePalette,
+const { ARCTIC_BLUE_THEME, ORION_MOBILE_THEMES: presets, resolvePalette, resolveAppliedAppearancePalette,
   resolveCustomProfile, resolvePlaybackPresentationPalette } = load('apps/mobile/src/context/ThemeContext.tsx');
 
 const defaults = (profile, colors = {}) => resolveAdaptiveCustomPalette(
   presets[profile === 'dark' ? 'custom' : 'projector-silver'], profile, { ...inheritedCustomPalette(), ...colors },
 );
 const core = ({ background, surface, elevated, input, surfaceHover }) => [background, surface, elevated, input, surfaceHover];
+
+test('Arctic Blue preserves all five approved values on both the immutable preset and a Custom Light copy', () => {
+  const approved = {
+    background: '#F7F7F7', accent: '#0F2650', surface: '#FFFFFF', text: '#172B49', border: '#69778D',
+  };
+  assert.deepEqual(ARCTIC_BLUE_COLORS, approved);
+  assert.equal(ARCTIC_BLUE_THEME.id, 'arctic-blue');
+  assert.equal(ARCTIC_BLUE_THEME.dark, false);
+  assert.ok(Object.isFrozen(ARCTIC_BLUE_THEME));
+  assert.ok(Object.isFrozen(ARCTIC_BLUE_COLORS));
+  assert.throws(() => { ARCTIC_BLUE_THEME.accent = '#123456'; }, TypeError);
+  const baseline = getAdvancedAppearanceChoices(loadAdvancedThemePreferences({ get: () => null }, 'light', false).preferences);
+  const choices = { ...baseline, custom: { ...baseline.custom, light: { ...approved } } };
+  const copy = resolveCustomProfile(choices, 'light');
+  assert.deepEqual(copy.issues, []);
+  assert.deepEqual(copy.warnings, []);
+  assert.deepEqual({ ...copy.palette, id: 'arctic-blue' }, ARCTIC_BLUE_THEME);
+  for (const [role, color] of Object.entries(approved)) {
+    assert.equal(ARCTIC_BLUE_THEME[role], color);
+    assert.equal(copy.roles[role].requestedColor, color);
+    assert.equal(copy.roles[role].effectiveColor, color);
+  }
+  for (const backing of core(ARCTIC_BLUE_THEME)) {
+    for (const fill of [backing, compositePaletteColor(ARCTIC_BLUE_THEME.accentSoft, backing)]) {
+      for (const role of ['text', 'textSecondary', 'textMuted', 'accent', 'success', 'warning', 'danger']) {
+        assert.ok(paletteContrast(ARCTIC_BLUE_THEME[role], fill) >= 4.5, `${role} on ${fill}`);
+      }
+      assert.ok(paletteContrast(ARCTIC_BLUE_THEME.border, fill) >= 3, `outline on ${fill}`);
+    }
+  }
+  assert.equal(resolveAppliedAppearancePalette('arctic-blue', choices), ARCTIC_BLUE_THEME);
+  assert.equal(resolvePlaybackPresentationPalette('arctic-blue', choices), presets['projector-silver']);
+});
 
 test('All six historical token snapshots and legacy Custom derivation retain their exact values', () => {
   assert.deepEqual(Object.keys(presets), ['midnight-premiere', 'amoled', 'mocha', 'slate', 'projector-silver', 'custom']);

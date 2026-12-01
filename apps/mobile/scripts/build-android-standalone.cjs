@@ -2,6 +2,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
+const { syncOrionConnectPinImeSources } = require("../plugins/withOrionNsd.js");
 const {
   requireMobileProductionConfig,
   verifyMobileProductionConfigEmbedded,
@@ -785,6 +786,7 @@ try {
 
 try {
   ensureAndroidAppVersion();
+  syncOrionConnectPinImeSources(androidDirectory);
   syncCinemaNativeSources();
   ensureCinemaGradleDependencies();
   ensureCinemaPlayerActivity();

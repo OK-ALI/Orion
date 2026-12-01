@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Pressable, StyleSheet } from 'react-native';
+import { I18nManager, View, Pressable, StyleSheet } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,13 +9,15 @@ import { useResponsiveLayout } from '../services/responsive';
 export function FloatingSidebarTrigger() {
   const insets = useSafeAreaInsets();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const { isTablet } = useResponsiveLayout();
+  const { isTablet, isLandscape } = useResponsiveLayout();
 
   if (isTablet) return null;
+  const mirrored = I18nManager?.isRTL && I18nManager.doLeftAndRightSwapInRTL;
+  const triggerInset = mirrored ? insets.right : insets.left;
 
   return (
     <>
-      <View style={[styles.triggerContainer, { top: (insets.top || 12) + 8 }]}>
+      <View style={[styles.triggerContainer, { top: (insets.top || 12) + 8 }, isLandscape && { left: 16 + (triggerInset ?? 0) }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open navigation"

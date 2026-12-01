@@ -76,13 +76,17 @@ function createStudioHarness(options = {}) {
           callback(frame.x, frame.y, frame.width, frame.height);
         };
       }
+      if (element && props.testID === 'studio-preview-anchor') {
+        element.measureLayout = (_ancestor, success) => success(0, 160, 300, 300);
+      }
       return element;
     });
     return h(view, { ...props, ref: node });
   });
-  const trackedScroll = React.forwardRef((props, ref) => {
+  const trackedScroll = React.forwardRef(({ innerViewRef, ...props }, ref) => {
     if (props.testID === 'studio-picker-scroll') pickerScroll.props = props;
     const node = React.useRef(null);
+    React.useImperativeHandle(innerViewRef, () => node.current);
     React.useImperativeHandle(ref, () => ({
       scrollTo(options) { scrolls.push({ id: props.testID, ...options }); node.current.scrollTo(options); },
     }));
@@ -580,6 +584,20 @@ async function verifyGeometry(executablePath, evidenceDirectory) {
         }
         f.toggleKeyboard(false);
         f.press('Cancel color');
+        f.press('Preview Arctic Blue');
+        await loadLayout(modal);
+        await assertNoCollisions();
+        await assertVisible('[aria-label="Customize a Copy"]');
+        f.press('Customize a Copy');
+        await loadLayout(modal);
+        await assertNoCollisions();
+        await assertVisible('[aria-label="Copy colors"]');
+        f.press('Copy colors');
+        await loadLayout(modal);
+        await assertNoCollisions();
+        await assertVisible('[aria-label="Preview, Custom Light, light appearance"]');
+        await assertVisible('[data-testid="studio-role-accent"] button');
+        f.press(/Fixed theme,/);
         f.choose('Custom Dark');
         f.choose('Mocha theme');
         f.press('Cancel');
@@ -587,7 +605,7 @@ async function verifyGeometry(executablePath, evidenceDirectory) {
         await assertNoCollisions();
         await assertVisible('button:has-text("Keep editing")');
         await assertVisible('button:has-text("Discard changes")');
-        console.log('PASS ' + size.name + ' — Settings entry, theme cards, picker, HEX and discard controls');
+        console.log('PASS ' + size.name + ' — Settings entry, theme cards, picker, HEX, Arctic copy and discard controls');
       } catch (error) {
         throw new Error(size.name + ': ' + error.message, { cause: error });
       } finally {

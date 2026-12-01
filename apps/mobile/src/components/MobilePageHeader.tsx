@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { I18nManager, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOrionTheme } from '../context/ThemeContext';
 import { useResponsiveLayout } from '../services/responsive';
@@ -28,21 +28,38 @@ export function MobilePageHeader({
   const { isTablet, isLandscape, width } = useResponsiveLayout();
   const horizontal = width < 360 ? 12 : isTablet ? 32 : 18;
   const isCompact = compact || layoutMode === 'compact';
+  const phoneLandscape = isLandscape && !isTablet;
+  const [headerFrame, setHeaderFrame] = useState<{ windowWidth: number; width: number } | null>(null);
+  // Glimpse's narrow controls pane starts at the window's leading edge, so
+  // apply only the portion of the far inset its measured header still reaches.
+  const spaceAfterHeader = headerFrame?.windowWidth === width ? Math.max(0, width - headerFrame.width) : 0;
+  const rtl = I18nManager?.isRTL === true;
+  const mirrored = rtl && I18nManager.doLeftAndRightSwapInRTL;
+  const physicalLeft = phoneLandscape ? Math.max(0, (insets.left ?? 0) - (rtl ? spaceAfterHeader : 0)) : 0;
+  const physicalRight = phoneLandscape ? Math.max(0, (insets.right ?? 0) - (rtl ? 0 : spaceAfterHeader)) : 0;
+  const leftInset = mirrored ? physicalRight : physicalLeft;
+  const rightInset = mirrored ? physicalLeft : physicalRight;
+  const measureHeader = ({ nativeEvent }: LayoutChangeEvent) => {
+    const headerWidth = nativeEvent.layout.width;
+    setHeaderFrame(previous => previous?.windowWidth === width && previous.width === headerWidth
+      ? previous : { windowWidth: width, width: headerWidth });
+  };
 
   return (
     <View
+      onLayout={phoneLandscape ? measureHeader : undefined}
       style={[
         styles.header,
         {
           paddingTop: isTablet ? insets.top + 20 : isLandscape ? insets.top + 12 : insets.top + 64,
-          paddingLeft: reserveFloatingTriggerInLandscape && isLandscape && !isTablet ? 72 : horizontal,
-          paddingRight: horizontal,
+          paddingLeft: (reserveFloatingTriggerInLandscape && isLandscape && !isTablet ? 72 : horizontal) + leftInset,
+          paddingRight: horizontal + rightInset,
           paddingBottom: isCompact ? 12 : 18,
         },
       ]}
     >
       <View style={styles.topRow}>
-        {!!eyebrow && <Text style={[styles.eyebrow, { color: theme.accent }]}>{eyebrow}</Text>}
+        {!!eyebrow && <Text style={[styles.eyebrow, { color: theme.accent }, !!trailing && (leftInset > 0 || rightInset > 0) && styles.eyebrowInset]}>{eyebrow}</Text>}
         {!!trailing && <View style={styles.trailing}>{trailing}</View>}
       </View>
       <Text accessibilityRole="header" style={[styles.title, (isCompact || isLandscape) && styles.titleCompact, { color: theme.text }]}>{title}</Text>
@@ -55,6 +72,7 @@ const styles = StyleSheet.create({
   header: { width: '100%' },
   topRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   trailing: { flexShrink: 0, minHeight: 44, justifyContent: 'center' },
+  eyebrowInset: { flexShrink: 1 },
   eyebrow: { fontSize: 11, lineHeight: 16, fontWeight: '900', letterSpacing: 2.1, marginBottom: 2 },
   title: { fontSize: 36, lineHeight: 43, fontWeight: '900', letterSpacing: -1.2 },
   titleCompact: { fontSize: 30, lineHeight: 36 },

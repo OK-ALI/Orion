@@ -725,6 +725,189 @@ function stageRole(f, role, color) {
   f.press('Use Color');
 }
 
+const arcticColors = { accent: '#0F2650', background: '#F7F7F7', surface: '#FFFFFF', text: '#172B49', border: '#69778D' };
+const previewArctic = f => {
+  f.press(f.state.preferences.followSystem ? /Light theme,/ : fixed);
+  f.press('Preview Arctic Blue');
+};
+const applyHasChanges = f => f.get('button', { name: 'Apply' }).getAttribute('aria-disabled') === 'false';
+const hexStyle = hex => {
+  const node = document.createElement('span');
+  node.style.color = hex;
+  return node.style.color;
+};
+
+test('Settings quick pick and Studio keep Arctic Blue in Fixed and Light only', t => {
+  const f = fixture(t, { settings: true, records: { [key]: JSON.stringify({ ...saved, followSystem: true }) } });
+  const quickThemeOrder = f.rendered.getAllByRole('radio', { name: / theme$/ })
+    .map((radio) => radio.getAttribute('aria-label'));
+  assert.deepEqual(quickThemeOrder, ['Projector Silver theme', 'Arctic Blue theme', 'Custom Light theme',
+    'Midnight Premiere theme', 'AMOLED theme', 'Mocha theme', 'Slate theme', 'Custom Dark theme']);
+  assert.ok(f.get('heading', { name: 'Light themes' }));
+  assert.ok(f.get('heading', { name: 'Dark themes' }));
+  f.choose('Arctic Blue theme');
+  assert.equal(f.state.theme.id, 'arctic-blue');
+  assert.equal(f.state.preferences.followSystem, false);
+  assert.equal(f.state.advancedAppearanceChoices.lightTheme, 'projector-silver');
+  f.unmount();
+  const restarted = fixture(t, { settings: true, records: f.env.records, scheme: 'dark' });
+  assert.equal(restarted.get('radio', { name: 'Arctic Blue theme' }).getAttribute('aria-checked'), 'true');
+  restarted.press('Appearance Studio');
+  const studio = testing.within(restarted.rendered.getByTestId('studio-modal'));
+  testing.fireEvent.click(studio.getByLabelText('Follow system appearance'));
+  restarted.press(/Light theme,/);
+  testing.fireEvent.click(studio.getByRole('radio', { name: 'Arctic Blue theme' }));
+  assert.ok(restarted.get('heading', { name: 'Preview, Arctic Blue, light appearance' }));
+  restarted.press(dark);
+  assert.equal(studio.queryByRole('radio', { name: 'Arctic Blue theme' }), null);
+  restarted.press('Apply');
+  assert.equal(restarted.state.theme.id, 'slate');
+  restarted.scheme('light', true);
+  assert.equal(restarted.state.theme.id, 'arctic-blue');
+  assert.equal(restarted.writes.length, 1);
+});
+
+test('Settings Custom quick picks retain saved palettes and Follow System assignments with one write each', t => {
+  const record = expectedV3({ followSystem: true }, 'adaptive');
+  record.custom.light.accent = '#285E95';
+  record.custom.dark.colors.accent = '#FBE288';
+  const f = fixture(t, { settings: true, scheme: 'light', records: { [authoritativeKey]: JSON.stringify(record) } });
+  assert.equal(f.writes.length, 0);
+  for (const [label, manualTheme, accent] of [
+    ['Custom Light theme', 'custom-light', '#285E95'],
+    ['Custom Dark theme', 'custom', '#FBE288'],
+  ]) {
+    const previousWrites = f.writes.length;
+    f.choose(label);
+    assert.equal(f.get('radio', { name: label }).getAttribute('aria-checked'), 'true');
+    assert.equal(f.state.effectiveAppearanceThemeId, manualTheme);
+    assert.equal(f.state.theme.accent.toUpperCase(), accent);
+    assert.equal(f.writes.length, previousWrites + 1);
+    assert.deepEqual(f.writes.at(-1), { name: authoritativeKey, value: { ...record, followSystem: false, manualTheme } });
+  }
+});
+
+test('Arctic preview and confirmed clean copy show all five colors without assigning Custom Light', async t => {
+  const f = fixture(t, { scheme: 'light', records: { [key]: JSON.stringify({ ...saved, followSystem: true }) } });
+  previewArctic(f);
+  assert.ok(f.get('heading', { name: 'Previewing Arctic Blue' }));
+  assert.ok(f.get('button', { name: /Light theme, Projector Silver/ }));
+  assert.equal(applyHasChanges(f), false);
+  assert.equal(f.attempts.length, 0);
+  f.press('Customize a Copy');
+  await frame();
+  assert.ok(f.focusTargets.at(-1) === f.get('heading', { name: 'Copy Arctic Blue to Custom Light?' }));
+  assert.equal(f.query('heading', { name: 'Appearance Studio' }), null);
+  f.press('Copy colors');
+  await frame();
+  const preview = f.get('heading', { name: 'Previewing Custom Light' });
+  assert.ok(f.focusTargets.at(-1) === preview, 'accessibility focus targets the Custom Light preview heading');
+  assert.deepEqual(f.scrolls.at(-1), { id: 'studio-scroll', y: 160, animated: false });
+  assert.ok(f.rendered.getByText('Editing Custom Light'));
+  assert.ok(f.get('button', { name: /Light theme, Projector Silver/ }));
+  for (const [role, color] of Object.entries(arcticColors)) {
+    assert.ok(f.get('button', { name: new RegExp(`Edit ${role}, ${color}`, 'i') }));
+  }
+  assert.equal(f.rendered.getByTestId('studio-preview-play').style.backgroundColor, hexStyle(arcticColors.accent));
+  assert.equal(f.attempts.length, 0);
+  f.press('Apply');
+  const record = f.writes[0].value;
+  assert.equal(f.writes.length, 1);
+  assert.equal(record.lightTheme, 'projector-silver');
+  assert.equal(record.darkTheme, 'slate');
+  assert.equal(record.manualTheme, 'custom');
+  assert.equal(record.custom.dark.colors.accent, saved.customAccent);
+  assert.deepEqual(record.custom.light, arcticColors);
+  assert.equal(Object.hasOwn(record, 'replaceLightPalette'), false);
+  assert.equal(f.state.effectiveAppearanceThemeId, 'projector-silver');
+  const restarted = fixture(t, { records: f.env.records, scheme: 'light' });
+  restarted.choose('Custom Light');
+  restarted.press('Preview edited palette');
+  assert.ok(restarted.get('heading', { name: 'Preview, Custom Light, light appearance' }));
+  assert.equal(restarted.rendered.getByTestId('studio-preview-play').style.backgroundColor, hexStyle(arcticColors.accent));
+  assert.equal(restarted.writes.length, 0);
+});
+
+test('Arctic copy confirmations preserve saved overrides, pending edits and pending resets on Cancel or Back', async t => {
+  const stored = expectedV3({ followSystem: true });
+  stored.custom.light.accent = '#285E95';
+  const f = fixture(t, { records: { [authoritativeKey]: JSON.stringify(stored) }, scheme: 'light' });
+  previewArctic(f);
+  f.press('Customize a Copy');
+  assert.ok(f.get('button', { name: 'Replace Custom Light' }));
+  f.press('Cancel');
+  await frame();
+  assert.ok(f.focusTargets.at(-1) === f.get('button', { name: 'Customize a Copy' }));
+  assert.ok(f.get('button', { name: /Edit Accent, #285E95/ }));
+  stageRole(f, 'Border', '#3C4C61');
+  f.press('Customize a Copy');
+  assert.ok(f.get('button', { name: 'Replace Custom Light' }));
+  f.back();
+  await frame();
+  assert.ok(f.focusTargets.at(-1) === f.get('button', { name: 'Customize a Copy' }));
+  assert.ok(f.get('button', { name: /Edit Border, #3C4C61/ }));
+  f.press('Restore default palette');
+  f.press('Customize a Copy');
+  assert.ok(f.get('button', { name: 'Replace Custom Light' }));
+  f.press('Replace Custom Light');
+  f.press('Cancel');
+  f.press('Discard changes');
+  assert.equal(f.attempts.length, 0);
+  assert.deepEqual(JSON.parse(f.env.records[authoritativeKey]), stored);
+});
+
+test('Pending Light edits trigger replacement even when there are no saved overrides', t => {
+  const f = fixture(t, { scheme: 'light' });
+  stageRole(f, 'Accent', '#285E95');
+  previewArctic(f);
+  f.press('Customize a Copy');
+  assert.ok(f.get('button', { name: 'Replace Custom Light' }));
+  f.back();
+  assert.ok(f.get('button', { name: /Edit Accent, #285E95/ }));
+  assert.equal(f.attempts.length, 0);
+});
+
+test('Editing all five copied roles updates the preview and a failed Apply keeps the draft for retry', t => {
+  const f = fixture(t, { failWrite: true });
+  previewArctic(f);
+  f.press('Customize a Copy');
+  f.press('Copy colors');
+  const rendered = f.rendered;
+  const sample = () => rendered.getByTestId('studio-preview');
+  const cardTitle = () => testing.within(sample()).getByText('Your next watch');
+  const value = {
+    Accent: () => rendered.getByTestId('studio-preview-play').style.backgroundColor,
+    Background: () => sample().style.backgroundColor,
+    Surface: () => cardTitle().parentElement.style.backgroundColor,
+    Text: () => cardTitle().style.color,
+    Border: () => sample().style.borderTopColor,
+  };
+  for (const [role, color] of Object.entries(lightColors)) {
+    const label = role[0].toUpperCase() + role.slice(1);
+    const original = value[label]();
+    stageRole(f, label, color);
+    assert.equal(value[label](), hexStyle(color));
+    assert.notEqual(value[label](), original);
+  }
+  f.choose('Custom Dark');
+  f.press('Preview edited palette');
+  assert.ok(f.get('heading', { name: 'Preview, Custom Dark, dark appearance' }));
+  f.choose('Preview Light');
+  assert.ok(f.get('heading', { name: 'Preview, Projector Silver, light appearance' }));
+  f.choose('Custom Light');
+  f.press('Preview edited palette');
+  f.press('Apply');
+  assert.equal(f.writes.length, 0);
+  assert.match(f.get('alert').textContent, /Changes weren’t saved/);
+  assert.equal(value.Accent(), hexStyle(lightColors.accent));
+  assert.equal(f.state.effectiveAppearanceThemeId, 'custom');
+  f.env.failWrite = false;
+  f.press('Apply');
+  assert.equal(f.writes.length, 1);
+  assert.deepEqual(f.writes[0].value.custom.light, lightColors);
+  assert.equal(f.writes[0].value.custom.dark.colors.accent, saved.customAccent);
+});
+
 test('All ten role values edit independently in Studio and persist across a cold start', t => {
   const f = fixture(t);
   f.choose('Custom Light');

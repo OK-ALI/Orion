@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { imgUrl } from '@orion/shared/api';
 import { fontFamilies, fontSizes, radii, spacing } from '@orion/shared/tokens';
 import type { MobileThemeTokens } from '../../context/ThemeContext';
+import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import type { TitleCastPerson, TitleCrewPerson } from './titleCredits';
 
 export function CreditPersonCard({ person, theme, width, onOpen }: {
@@ -16,8 +17,8 @@ export function CreditPersonCard({ person, theme, width, onOpen }: {
     <Pressable accessibilityRole="button" accessibilityLabel={`View ${person.name}`}
       style={({ pressed }) => [styles.personCard, { width, backgroundColor: theme.surface, borderColor: theme.border }, pressed && styles.pressed]}
       onPress={() => onOpen(person)}>
-      {portrait ? <Image source={{ uri: portrait }} style={[styles.portrait, { borderColor: theme.border }]} />
-        : <View style={[styles.portrait, styles.fallback, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
+      {portrait ? <Image source={{ uri: portrait }} style={[styles.portrait, { borderColor: decorativePresentationBorder(theme) }]} />
+        : <View style={[styles.portrait, styles.fallback, { backgroundColor: theme.elevated, borderColor: decorativePresentationBorder(theme) }]}>
             <Ionicons name="person-outline" size={26} color={theme.textMuted} />
           </View>}
       <Text style={[styles.name, { color: theme.text }]} numberOfLines={2}>{person.name}</Text>
@@ -40,7 +41,7 @@ export function KeyCrewList({ people, theme, onOpen, compact = false }: {
         <Pressable key={`${person.id}_${person.job}`} accessibilityRole="button"
           accessibilityLabel={`View ${person.name}, ${person.job}`}
           onPress={() => onOpen(person)}
-          style={({ pressed }) => [styles.crewRow, { borderColor: theme.border }, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.crewRow, { borderColor: decorativePresentationBorder(theme) }, pressed && styles.pressed]}>
           <Text style={[styles.crewJob, { color: theme.accent }]} numberOfLines={1}>{person.job}</Text>
           <Text style={[styles.crewName, { color: theme.text }]} numberOfLines={1}>{person.name}</Text>
           <Ionicons name="chevron-forward" size={15} color={theme.textMuted} />

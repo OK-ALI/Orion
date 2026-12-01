@@ -1,6 +1,7 @@
 import { Platform, StyleSheet } from "react-native";
 import { radii, spacing, fontSizes, fontFamilies } from "@orion/shared/tokens";
 import type { MobileThemeTokens } from "../../context/ThemeContext";
+import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 
 export const createDiscoverStyles = (theme: MobileThemeTokens) => StyleSheet.create({
   container: {
@@ -66,7 +67,7 @@ export const createDiscoverStyles = (theme: MobileThemeTokens) => StyleSheet.cre
     borderRadius: radii.full,
     backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: theme.border,
+    borderColor: decorativePresentationBorder(theme),
   },
   filterPillActive: {
     backgroundColor: theme.accent,
@@ -145,7 +146,7 @@ export const createDiscoverStyles = (theme: MobileThemeTokens) => StyleSheet.cre
     borderRadius: radii.full,
     backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: theme.border,
+    borderColor: decorativePresentationBorder(theme),
   },
   regionPillActive: {
     backgroundColor: theme.accent,
@@ -176,7 +177,7 @@ export const createDiscoverStyles = (theme: MobileThemeTokens) => StyleSheet.cre
     borderRadius: radii.full,
     backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: theme.border,
+    borderColor: decorativePresentationBorder(theme),
   },
   subfilterPillActive: {
     backgroundColor: theme.surfaceHover,

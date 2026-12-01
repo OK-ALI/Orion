@@ -21,8 +21,10 @@ const advanced = {
   custom: { light: blank, dark: { colors: { ...blank, accent: original.customAccent }, rendering: 'legacy' } },
 };
 
-test('Studio opens all six historical identities plus Custom Light without a changed draft', () => {
-  assert.equal(draft.STUDIO_THEME_CHOICES.fixed.length, 7);
+test('Studio opens all six historical identities, Custom Light and Arctic Blue without a changed draft', () => {
+  assert.equal(draft.STUDIO_THEME_CHOICES.fixed.length, 8);
+  assert.deepEqual(draft.STUDIO_THEME_CHOICES.light, ['projector-silver', 'arctic-blue', 'custom-light']);
+  assert.deepEqual(draft.STUDIO_THEME_CHOICES.dark, ['midnight-premiere', 'amoled', 'mocha', 'slate', 'custom']);
   for (const manualTheme of draft.STUDIO_THEME_CHOICES.fixed) {
     const opening = { ...advanced, manualTheme };
     const plan = draft.getStudioDraftPlan(opening, opening);
@@ -30,6 +32,24 @@ test('Studio opens all six historical identities plus Custom Light without a cha
     assert.equal(plan.choices.custom.dark.colors.accent, original.customAccent);
     assert.equal(plan.dirty, false);
   }
+});
+
+test('Copying targets the whole Light profile and keeps existing draft changes to other settings', () => {
+  assert.equal(draft.willReplaceCustomLight(advanced, advanced), false);
+  assert.equal(draft.willReplaceCustomLight(advanced, draft.restoreStudioPalette(advanced, 'light')), true);
+  const withDark = draft.withStudioColor(advanced, { profile: 'dark', role: 'accent' }, '#596573');
+  assert.equal(draft.willReplaceCustomLight(advanced, withDark), false);
+  const edited = draft.withStudioColor(withDark, { profile: 'light', role: 'surface' }, '#FFFAF6');
+  assert.equal(draft.willReplaceCustomLight(advanced, edited), true);
+  const copy = draft.copyArcticBlueToCustomLight(edited);
+  assert.equal(copy.replaceLightPalette, true);
+  assert.equal(copy.custom.light.surface, '#FFFFFF');
+  assert.equal(copy.custom.dark, edited.custom.dark);
+  assert.equal(copy.manualTheme, edited.manualTheme);
+  assert.equal(copy.lightTheme, edited.lightTheme);
+  assert.equal(copy.darkTheme, edited.darkTheme);
+  assert.equal(draft.readStudioColor(edited, { profile: 'light', role: 'surface' }), '#FFFAF6');
+  assert.equal(draft.willReplaceCustomLight(edited, edited), true);
 });
 
 test('Fixed and both Follow System choices preserve alternate assignments on selection and reset', () => {

@@ -4,6 +4,7 @@ import type { MobileThemeTokens } from "../../context/ThemeContext";
 import { createConnectRemoteStyles } from './connectRemoteStyles';
 import { createConnectPairingLayoutStyles } from './connectPairingLayoutStyles';
 import { createConnectStatusStyles } from './connectStatusStyles';
+import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 
 export const createConnectStyles = (theme: MobileThemeTokens) => {
   const text = { primary: theme.text, secondary: theme.textSecondary, muted: theme.textMuted };
@@ -62,7 +63,7 @@ export const createConnectStyles = (theme: MobileThemeTokens) => {
     gap: 10,
     marginBottom: spacing[5],
   },
-  stepCard: {
+  instructionCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -70,7 +71,7 @@ export const createConnectStyles = (theme: MobileThemeTokens) => {
     padding: 12,
     borderRadius: radii.xl,
     borderWidth: 1,
-    borderColor: theme.border,
+    borderColor: decorativePresentationBorder(theme),
   },
   stepNumber: {
     width: 26,

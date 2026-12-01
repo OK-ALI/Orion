@@ -224,7 +224,7 @@ test('Glimpse Settings first-entry jump retries after native content grows; orig
    '../../src/features/glimpse/glimpsePreview': { isGlimpsePreviewEnabled: () => preview },
    '../glimpse/glimpsePreview': { isGlimpsePreviewEnabled: () => preview },
    '../../src/features/glimpse/GlimpseSettingsContent': { GlimpseSettingsContent: 'GlimpseContent' },
-   '../../src/context/ThemeContext': { ORION_MOBILE_THEMES: [], useOrionTheme: () => ({ theme: {}, preferences: { reducedMotion: reduced }, systemReducedMotion: false,
+   '../../src/context/ThemeContext': { resolveAppliedAppearancePalette: () => ({}), useOrionTheme: () => ({ theme: {}, preferences: { reducedMotion: reduced }, systemReducedMotion: false,
      setTheme: noop, setReducedMotion: noop, setFollowSystem: noop, setCustomAccent: noop }) },
    '../../src/context/PerformanceContext': { usePerformanceProfile: () => ({ selection: 'balanced', resolvedProfile: 'balanced', setSelection: noop }) },
    '../../src/services/responsive': { useResponsiveLayout: () => ({ isTablet: false }) }, '../../src/components/MobilePageHeader': { MobilePageHeader: 'Header' },

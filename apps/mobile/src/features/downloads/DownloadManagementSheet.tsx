@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import type { MobileDownloadAssetV1, MobileDownloadManagementResultV1 } from '@orion/shared/types';
 import { useOrionTheme } from '../../context/ThemeContext';
+import { ArcticModalScrim, usesInheritedArcticModalStatusBar } from '../../components/ArcticModalStatusBar';
 import { resolveMotionPolicy } from '../../services/motionPolicy';
 import { useResponsiveLayout } from '../../services/responsive';
 import {
@@ -92,18 +93,23 @@ export function DownloadManagementSheet({ visible, mode, assets, initialAssetIds
   const { isTablet } = useResponsiveLayout();
   const [selected, setSelected] = useState<Set<string>>(() => new Set(initialAssetIds));
   const [sort, setSort] = useState<ManagementSort>(mode === 'free-space' ? 'size' : 'title');
-  const [confirmation, setConfirmation] = useState<ConfirmationSnapshot | null>(null);
+  const [child, setChild] = useState<ConfirmationSnapshot | { action: 'subtitles'; assetId: string } | null>(null);
+  const confirmation = child?.action === 'subtitles' ? null : child;
+  const subtitleAsset = child?.action === 'subtitles' ? assets.find(asset => asset.assetId === child.assetId) ?? null : null;
+  const ownsArcticBackdrop = usesInheritedArcticModalStatusBar(theme.id);
+  const closeManagement = () => {
+    setChild(null);
+    onClose();
+  };
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [subtitleAssetId, setSubtitleAssetId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
     setSelected(new Set(initialAssetIds));
     setSort(mode === 'free-space' ? 'size' : 'title');
-    setConfirmation(null);
+    setChild(null);
     setMessage(null);
-    setSubtitleAssetId(null);
   }, [initialAssetIds, mode, visible]);
 
   const sortedAssets = useMemo(() => [...assets].sort((left, right) => {
@@ -134,7 +140,7 @@ export function DownloadManagementSheet({ visible, mode, assets, initialAssetIds
       setMessage(error instanceof Error ? error.message : 'The download action could not be completed.');
     } finally {
       setBusy(false);
-      setConfirmation(null);
+      setChild(null);
     }
   };
 
@@ -176,7 +182,7 @@ export function DownloadManagementSheet({ visible, mode, assets, initialAssetIds
 
   const openConfirmation = (action: ConfirmAction) => {
     const source = action === 'delete-all' ? sortedAssets : action === 'remove-unavailable' ? unavailableSelected : selectedAssets;
-    setConfirmation({ action, assets: source.map(snapshotAsset) });
+    setChild({ action, assets: source.map(snapshotAsset) });
   };
 
   const executeConfirmation = () => {
@@ -200,12 +206,13 @@ export function DownloadManagementSheet({ visible, mode, assets, initialAssetIds
     <Modal
       visible={visible}
       transparent
-      animationType={motion.reduceMotion ? 'fade' : 'slide'}
+      animationType={ownsArcticBackdrop ? 'none' : motion.reduceMotion ? 'fade' : 'slide'}
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={closeManagement}
     >
-      <View style={[styles.scrim, { backgroundColor: theme.mediaScrim }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close download management" style={StyleSheet.absoluteFill} onPress={onClose} />
+      <View style={[styles.scrim, { backgroundColor: ownsArcticBackdrop ? 'transparent' : theme.mediaScrim }]}>
+        {ownsArcticBackdrop && <ArcticModalScrim />}
+        <Pressable accessibilityRole="button" accessibilityLabel="Close download management" style={StyleSheet.absoluteFill} onPress={closeManagement} />
         <View style={[styles.sheet, isTablet && styles.sheetTablet, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
           <View style={styles.header}>
             <View style={styles.headerCopy}>
@@ -213,7 +220,7 @@ export function DownloadManagementSheet({ visible, mode, assets, initialAssetIds
               <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>{mode === 'free-space' ? 'Free Up Space' : 'Manage Downloads'}</Text>
               <Text style={[styles.subheading, { color: theme.textSecondary }]}>Select downloads. Other files stay untouched.</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={({ pressed }) => [styles.close, { backgroundColor: pressed ? theme.surfaceHover : theme.surface }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={closeManagement} style={({ pressed }) => [styles.close, { backgroundColor: pressed ? theme.surfaceHover : theme.surface }]}>
               <Ionicons name="close" size={22} color={theme.textSecondary} />
             </Pressable>
           </View>
@@ -254,7 +261,7 @@ export function DownloadManagementSheet({ visible, mode, assets, initialAssetIds
                   <View style={styles.rowActions}>
                     {asset.actions.open ? <IconAction label="Play Locally" icon="open-outline" onPress={() => void runAssetAction(asset.assetId, 'play-local')} /> : null}
                     {asset.actions.locate ? <IconAction label="Locate" icon="folder-open-outline" onPress={() => void runAssetAction(asset.assetId, 'locate')} /> : null}
-                    {asset.availability === 'verified' ? <IconAction label="Manage Subtitles" icon="text-outline" onPress={() => setSubtitleAssetId(asset.assetId)} /> : null}
+                    {asset.availability === 'verified' ? <IconAction label="Manage Subtitles" icon="text-outline" onPress={() => setChild({ action: 'subtitles', assetId: asset.assetId })} /> : null}
                     {asset.availability === 'unavailable' && (asset.destination === 'device-storage' || asset.storageTarget.mode === 'user-folder') ? <IconAction label="Reselect folder" icon="folder-outline" onPress={() => void reselectFolder(asset)} /> : null}
                   </View>
                 </View>
@@ -277,21 +284,22 @@ export function DownloadManagementSheet({ visible, mode, assets, initialAssetIds
           </View>
         </View>
 
-        <Modal visible={confirm !== null} transparent animationType="fade" onRequestClose={() => setConfirmation(null)}>
-          <View style={[styles.confirmScrim, { backgroundColor: theme.mediaScrim }]}>
-            <View style={[styles.confirmCard, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
+        <Modal visible={visible && confirm !== null} transparent animationType={ownsArcticBackdrop ? 'none' : 'fade'}
+          statusBarTranslucent={ownsArcticBackdrop || undefined} onRequestClose={() => setChild(null)}>
+          <View style={[styles.confirmScrim, { backgroundColor: ownsArcticBackdrop ? 'transparent' : theme.mediaScrim }]}>
+            <View accessibilityViewIsModal={ownsArcticBackdrop || undefined} style={[styles.confirmCard, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
               <Text accessibilityRole="header" style={[styles.confirmTitle, { color: theme.text }]}>{confirm === 'remove-unavailable' ? 'Remove unavailable records from Orion?' : confirm === 'delete-all' ? 'Delete all downloads?' : 'Delete selected downloads?'}</Text>
               <Text style={[styles.confirmBody, { color: theme.textSecondary }]}>{confirmAssets.length} cop{confirmAssets.length === 1 ? 'y' : 'ies'} · {confirmDestinations.join(', ') || 'No location'} · {formatBytes(confirmBytes)} known bytes.</Text>
               {confirmLegacySidecarCount && confirm !== 'remove-unavailable' ? <Text style={[styles.confirmWarning, { color: theme.warning }]}>Some legacy copies have no exact subtitle ownership record. Orion will leave untracked sidecars untouched.</Text> : null}
               <Text style={[styles.confirmBody, { color: theme.textSecondary }]}>{confirm === 'remove-unavailable' ? 'Android cannot confirm whether these files still exist. Orion will remove only its records and tracked metadata. Physical files or subtitle sidecars may remain, and no storage reclamation will be claimed.' : 'Only exact persisted Orion-owned artifacts will be deleted. Conclusively missing files are treated as already absent and their stale records are removed.'}</Text>
               <View style={styles.confirmActions}>
-                <FooterButton label="Keep downloads" icon="close" tone="neutral" disabled={busy} onPress={() => setConfirmation(null)} />
+                <FooterButton label="Keep downloads" icon="close" tone="neutral" disabled={busy} onPress={() => setChild(null)} />
                 <FooterButton label={confirm === 'remove-unavailable' ? 'Remove from Orion' : 'Delete'} icon="trash-outline" tone="danger" disabled={busy || confirmAssets.length === 0} onPress={executeConfirmation} />
               </View>
             </View>
           </View>
         </Modal>
-        <CompletedSubtitleManager asset={assets.find((asset) => asset.assetId === subtitleAssetId) || null} onClose={() => setSubtitleAssetId(null)} />
+        <CompletedSubtitleManager asset={visible ? subtitleAsset : null} sharedArcticBackdrop={visible && ownsArcticBackdrop} onClose={() => setChild(null)} />
       </View>
     </Modal>
   );

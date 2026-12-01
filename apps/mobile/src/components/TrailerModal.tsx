@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { semantic } from '@orion/shared/tokens';
 import type { TrailerCandidateV1, TrailerPlaybackState } from '@orion/shared/types';
 import { useOrionTheme } from '../context/ThemeContext';
+import { usesContrastSafePresentation } from '../features/appearance/appearanceStudioContrast';
 import { resolveMotionPolicy } from '../services/motionPolicy';
 import { clearMobileDiagnosticError, reportMobileDiagnosticError } from '../services/mobileDiagnostics';
 import { createVimeoHtml, createYouTubeHtml } from '../features/trailers/trailerProviders';
@@ -44,8 +45,8 @@ function errorCopy(state: TrailerPlaybackState, provider?: string, externalKind?
 
 export function TrailerModal({ visible, onClose, title, titleKey = title, candidates: incomingCandidates, searchMetadata }: TrailerModalProps) {
   const { theme, preferences, systemReducedMotion, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
-  const adaptive = effectiveAppearanceThemeId === 'custom-light'
-    || (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive');
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering);
   const mediaText = adaptive ? '#FFFFFF' : theme.text;
   const mediaSupportingText = adaptive ? '#D1D5DB' : theme.textSecondary;
   const motion = resolveMotionPolicy(preferences?.reducedMotion === true, systemReducedMotion);

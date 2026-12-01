@@ -34,6 +34,22 @@ export const createConnectPairingLayoutStyles = (theme: MobileThemeTokens) => ({
   },
   glassModalCardWide: { maxHeight: '92%' as const, maxWidth: 560 },
   glassModalCardKeyboard: { paddingVertical: spacing[3] },
+  landscapePairingOverlay: {
+    backgroundColor: 'rgba(0, 0, 0, 0.88)',
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[4],
+  },
+  landscapePairingCard: {
+    flexGrow: 0,
+    flexShrink: 1,
+    maxWidth: 560,
+    maxHeight: '100%' as const,
+    padding: 0,
+    alignItems: 'stretch' as const,
+  },
+  landscapePairingContent: { padding: spacing[5], alignItems: 'center' as const },
   verificationSection: {
     width: '100%' as const,
     alignItems: 'center' as const,

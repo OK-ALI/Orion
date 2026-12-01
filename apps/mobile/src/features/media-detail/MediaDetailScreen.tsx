@@ -20,6 +20,7 @@ import { useLibraryPlaybackActions, useLibraryVisual } from '../../context/Libra
 import { useResponsiveLayout } from '../../services/responsive';
 import { getGridRenderBudget, getRailRenderBudget } from '../../services/listPerformance';
 import { useOrionTheme } from '../../context/ThemeContext';
+import { decorativePresentationBorder, usesContrastSafePresentation } from '../appearance/appearanceStudioContrast';
 import { usePerformanceProfile } from '../../context/PerformanceContext';
 import { styles } from "./mediaDetailStyles";
 import { EpisodeOverview } from './EpisodeOverview';
@@ -199,13 +200,15 @@ export default function MediaDetailScreen() {
   const heroSecondary = theme.dark ? 'rgba(255,255,255,0.82)' : theme.textSecondary;
   const heroSurface = theme.dark ? 'rgba(255,255,255,0.10)' : theme.surface;
   const heroBorder = theme.dark ? 'rgba(255,255,255,0.18)' : theme.border;
-  const adaptive = effectiveAppearanceThemeId === 'custom-light'
-    || (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive');
-  const artworkText = adaptive ? '#FFFFFF' : heroText;
-  const artworkSecondary = adaptive ? '#D1D5DB' : heroSecondary;
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering);
+  const arctic = theme.id === 'arctic-blue';
+  const boxedMetadata = adaptive && !arctic;
+  const artworkText = boxedMetadata ? '#FFFFFF' : heroText;
+  const artworkSecondary = boxedMetadata ? '#D1D5DB' : heroSecondary;
   const backdropFadeColors = theme.dark
     ? ['rgba(5,5,10,0.10)', 'rgba(5,5,10,0.52)', 'rgba(5,5,10,0.84)', theme.background] as const
-    : [`${theme.background}00`, `${theme.background}52`, `${theme.background}E8`, theme.background] as const;
+    : [`${theme.background}00`, `${theme.background}52`, arctic ? `${theme.background}ED` : `${theme.background}E8`, theme.background] as const;
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <Pressable
@@ -278,7 +281,7 @@ export default function MediaDetailScreen() {
           )}
           <LinearGradient
             colors={backdropFadeColors}
-            locations={[0, 0.4, 0.75, 1]}
+            locations={[0, 0.4, arctic ? 0.70 : 0.75, 1]}
             style={styles.backdropGradient}
           />
         </View>
@@ -305,7 +308,7 @@ export default function MediaDetailScreen() {
               )}
             </View>
             <View style={styles.headerMeta}>
-              {adaptive && <View pointerEvents="none" style={{ ...StyleSheet.absoluteFill, top: -4, bottom: -4, left: -8, right: -8,
+              {boxedMetadata && <View pointerEvents="none" style={{ ...StyleSheet.absoluteFill, top: -4, bottom: -4, left: -8, right: -8,
                 borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.72)' }} />}
               <Text accessibilityRole="header" style={[
                 styles.titleText,
@@ -319,7 +322,7 @@ export default function MediaDetailScreen() {
               <View style={styles.metaBadgeRow}>
                 {!!data.vote_average && (
                   <View style={styles.ratingBadge}>
-                    <Ionicons name="star" size={12} color="#fbbf24" />
+                    <Ionicons name="star" size={12} color={arctic ? theme.warning : "#fbbf24"} />
                     <Text style={[styles.metaText, { color: artworkText }]}>{data.vote_average.toFixed(1)}</Text>
                   </View>
                 )}
@@ -327,7 +330,7 @@ export default function MediaDetailScreen() {
                 <Text style={[styles.metaText, { color: artworkSecondary }]}>•</Text>
                 <Text style={[styles.metaText, { color: artworkSecondary }]}>{runtime}</Text>
                 <View style={[styles.hdBadge, { backgroundColor: heroSurface, borderColor: heroBorder },
-                  adaptive && { backgroundColor: '#23232A', borderColor: '#A6A6AD' }]}>
+                  boxedMetadata && { backgroundColor: '#23232A', borderColor: '#A6A6AD' }]}>
                   <Text style={[styles.hdText, { color: artworkText }]}>HD</Text>
                 </View>
               </View>
@@ -345,7 +348,7 @@ export default function MediaDetailScreen() {
                 </View>
               )}
               {isMovie && <MovieWatchedBadge watched={watchedActions.movieWatched}
-                foregroundColor={adaptive ? artworkSecondary : theme.accent} />}
+                foregroundColor={arctic ? theme.text : adaptive ? artworkSecondary : theme.accent} />}
             </View>
           </View>
           {(!network.remoteReady || loadError || actionMessage) && <Text accessibilityLiveRegion="polite" style={[styles.overviewText, { color: theme.textSecondary }]}>
@@ -441,7 +444,7 @@ export default function MediaDetailScreen() {
             candidates={allTrailers}
             searchMetadata={{ originalTitle: data.original_title || data.original_name, year }}
           />
-          <View style={[styles.tabsContainer, { borderBottomColor: theme.border }]}>
+          <View style={[styles.tabsContainer, { borderBottomColor: decorativePresentationBorder(theme) }]}>
             {fitCollectionTabs ? (
               <View style={{ flexDirection: 'row', gap: 6, width: '100%' }}>
                 {(['info', 'cast', 'recommended', 'collection'] as const).map((tab) => {

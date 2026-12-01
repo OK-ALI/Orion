@@ -13,6 +13,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { radii, spacing, fontSizes } from '@orion/shared/tokens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArcticModalScrim, usesInheritedArcticModalStatusBar } from '../../components/ArcticModalStatusBar';
+import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { resolveMotionPolicy } from '../../services/motionPolicy';
 import type { MobileSettingsSectionDefinition, MobileSettingsSectionId } from './settingsArchitecture';
@@ -105,7 +107,7 @@ function SettingsSectionOption({
         styles.option,
         {
           backgroundColor: dragging || selected ? theme.accentSoft : theme.surface,
-          borderColor: dragging || selected ? theme.accent : theme.border,
+          borderColor: dragging || selected ? theme.accent : decorativePresentationBorder(theme),
           transform: [{ translateY: dragY }],
           zIndex: dragging ? 5 : 0,
         },
@@ -152,6 +154,7 @@ export function SettingsSectionNavigator({ sections, currentSectionId, onSelect 
   const motion = resolveMotionPolicy(preferences?.reducedMotion === true, systemReducedMotion);
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
+  const inheritedStatusBar = usesInheritedArcticModalStatusBar(theme.id);
   const current = useMemo(
     () => sections.find((section) => section.id === currentSectionId) || sections[0],
     [currentSectionId, sections],
@@ -161,7 +164,7 @@ export function SettingsSectionNavigator({ sections, currentSectionId, onSelect 
 
   return (
     <>
-      <View style={[styles.bar, { backgroundColor: theme.background, borderBottomColor: theme.border }]}>
+      <View style={[styles.bar, { backgroundColor: theme.background, borderBottomColor: decorativePresentationBorder(theme) }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Jump to Settings section"
@@ -169,7 +172,7 @@ export function SettingsSectionNavigator({ sections, currentSectionId, onSelect 
           onPress={() => setOpen(true)}
           style={({ pressed }) => [
             styles.trigger,
-            { backgroundColor: theme.elevated, borderColor: theme.border },
+            { backgroundColor: theme.elevated, borderColor: pressed ? theme.border : decorativePresentationBorder(theme) },
             pressed && { backgroundColor: theme.surfaceHover },
           ]}
         >
@@ -183,15 +186,16 @@ export function SettingsSectionNavigator({ sections, currentSectionId, onSelect 
       <Modal
         visible={open}
         transparent
-        animationType={motion.reduceMotion ? 'fade' : 'slide'}
+        animationType={inheritedStatusBar ? 'none' : motion.reduceMotion ? 'fade' : 'slide'}
         statusBarTranslucent
         onRequestClose={() => setOpen(false)}
       >
         <View style={styles.modalRoot} accessibilityViewIsModal>
+          {inheritedStatusBar && <ArcticModalScrim />}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Close section navigator"
-            style={styles.backdrop}
+            style={inheritedStatusBar ? StyleSheet.absoluteFill : styles.backdrop}
             onPress={() => setOpen(false)}
           />
           <View
@@ -199,7 +203,7 @@ export function SettingsSectionNavigator({ sections, currentSectionId, onSelect 
               styles.sheet,
               {
                 backgroundColor: theme.elevated,
-                borderColor: theme.border,
+                borderColor: decorativePresentationBorder(theme),
                 paddingBottom: Math.max(spacing[5], insets.bottom + spacing[3]),
               },
             ]}

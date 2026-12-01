@@ -18,9 +18,10 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import type { OrionThemeId } from "@orion/shared/types";
 import { fontSizes, radii, spacing } from "@orion/shared/tokens";
-import { ORION_MOBILE_THEMES, useOrionTheme } from "../../src/context/ThemeContext";
+import { resolveAppliedAppearancePalette, useOrionTheme } from "../../src/context/ThemeContext";
+import { decorativePresentationBorder } from '../../src/features/appearance/appearanceStudioContrast';
+import { STUDIO_THEME_CHOICES, THEME_DETAILS, THEME_NAMES } from "../../src/features/appearance/appearanceStudioDraft";
 import { usePerformanceProfile } from "../../src/context/PerformanceContext";
 import { MobilePageHeader } from "../../src/components/MobilePageHeader";
 import { useResponsiveLayout } from "../../src/services/responsive";
@@ -41,24 +42,6 @@ import {
   PERFORMANCE_PROFILE_OPTIONS,
   type PerformanceProfileSelection,
 } from "../../src/services/performanceProfiles";
-
-const THEME_LABELS: Record<OrionThemeId, string> = {
-  "midnight-premiere": "Midnight Premiere",
-  amoled: "AMOLED",
-  mocha: "Mocha",
-  slate: "Slate",
-  "projector-silver": "Projector Silver",
-  custom: "Custom",
-};
-
-const THEME_DESCRIPTIONS: Record<OrionThemeId, string> = {
-  "midnight-premiere": "Orion's cinematic dark signature.",
-  amoled: "Pure black tuned for OLED displays.",
-  mocha: "Warm cinema tones with softer contrast.",
-  slate: "Cool blue-gray tones for a calmer screen.",
-  "projector-silver": "A bright projector-inspired light theme.",
-  custom: "Your accent on Orion's dark canvas.",
-};
 
 interface SettingsSectionProps {
   sectionId: MobileSettingsSectionId;
@@ -162,6 +145,30 @@ export default function MobileSettingsScreen() {
   const lightTheme = advancedAppearanceChoices?.lightTheme ?? appearanceChoices?.lightTheme ?? "projector-silver";
   const darkTheme = advancedAppearanceChoices?.darkTheme ?? appearanceChoices?.darkTheme ?? "midnight-premiere";
   const activeTheme = effectiveAppearanceThemeId ?? preferences.theme;
+  const renderQuickTheme = (id: (typeof STUDIO_THEME_CHOICES.fixed)[number]) => {
+    const preview = resolveAppliedAppearancePalette(id, advancedAppearanceChoices);
+    const selected = activeTheme === id;
+    return (
+      <Pressable
+        accessibilityRole="radio"
+        accessibilityLabel={`${THEME_NAMES[id]} theme`}
+        accessibilityHint={THEME_DETAILS[id]}
+        accessibilityState={{ checked: selected }}
+        key={id}
+        onPress={() => setTheme(id)}
+        style={[styles.themeButton, { backgroundColor: preview.background, borderColor: selected ? theme.accent : decorativePresentationBorder(preview) }]}
+      >
+        <View style={[styles.themeSwatch, { backgroundColor: preview.accent }]} />
+        <View style={styles.themeCopy}>
+          <Text style={[styles.themeLabel, { color: preview.text }]}>{THEME_NAMES[id]}</Text>
+          <Text numberOfLines={2} style={[styles.themeDescription, { color: preview.textSecondary }]}>
+            {THEME_DETAILS[id]}
+          </Text>
+        </View>
+        {selected && <Ionicons name="checkmark-circle" size={18} color={theme.accent} />}
+      </Pressable>
+    );
+  };
   const motion = resolveMotionPolicy(preferences.reducedMotion, systemReducedMotion);
   const { selection, resolvedProfile, setSelection } = usePerformanceProfile();
   const { isTablet } = useResponsiveLayout();
@@ -266,7 +273,7 @@ export default function MobileSettingsScreen() {
                         returnStudioFocus.current = null;
                         setStudioOpen(true);
                       }}
-                      style={[styles.studioEntry, { backgroundColor: theme.elevated, borderColor: theme.border }]}
+                      style={[styles.studioEntry, { backgroundColor: theme.elevated, borderColor: decorativePresentationBorder(theme) }]}
                     >
                       <View style={[styles.settingCopy, styles.studioEntryCopy]}>
                         <Text style={[styles.settingTitle, { color: theme.text }]}>Appearance Studio</Text>
@@ -277,41 +284,13 @@ export default function MobileSettingsScreen() {
                     <Text accessibilityRole="header" style={[styles.groupTitle, { color: theme.text }]}>Theme</Text>
                     {activeTheme === "custom-light" &&
                       <Text style={[styles.settingDescription, { color: theme.textSecondary }]}>Using Custom Light</Text>}
-                    <View style={styles.themeGrid}>
-                      {(Object.keys(ORION_MOBILE_THEMES) as OrionThemeId[]).map((id) => {
-                        const preview = ORION_MOBILE_THEMES[id];
-                        const selected = activeTheme === id;
-                        const previewAccent = id === "custom" && preferences.customAccent
-                          ? preferences.customAccent
-                          : preview.accent;
-                        return (
-                          <Pressable
-                            accessibilityRole="radio"
-                            accessibilityLabel={`${THEME_LABELS[id]} theme`}
-                            accessibilityHint={THEME_DESCRIPTIONS[id]}
-                            accessibilityState={{ checked: selected }}
-                            key={id}
-                            onPress={() => setTheme(id)}
-                            style={[
-                              styles.themeButton,
-                              { backgroundColor: preview.background, borderColor: selected ? theme.accent : preview.border },
-                            ]}
-                          >
-                            <View style={[styles.themeSwatch, { backgroundColor: previewAccent }]} />
-                            <View style={styles.themeCopy}>
-                              <Text style={[styles.themeLabel, { color: preview.text }]}>{THEME_LABELS[id]}</Text>
-                              <Text numberOfLines={2} style={[styles.themeDescription, { color: preview.textSecondary }]}>
-                                {THEME_DESCRIPTIONS[id]}
-                              </Text>
-                            </View>
-                            {selected && <Ionicons name="checkmark-circle" size={18} color={theme.accent} />}
-                          </Pressable>
-                        );
-                      })}
-                    </View>
+                    <Text accessibilityRole="header" style={[styles.subgroupTitle, { color: theme.text }]}>Light themes</Text>
+                    <View style={styles.themeGrid}>{STUDIO_THEME_CHOICES.light.map(renderQuickTheme)}</View>
+                    <Text accessibilityRole="header" style={[styles.subgroupTitle, { color: theme.text }]}>Dark themes</Text>
+                    <View style={styles.themeGrid}>{STUDIO_THEME_CHOICES.dark.map(renderQuickTheme)}</View>
 
                     {preferences.theme === "custom" && (
-                      <View style={[styles.customAccentRow, { borderTopColor: theme.border }]}>
+                      <View style={[styles.customAccentRow, { borderTopColor: decorativePresentationBorder(theme) }]}>
                         <View style={styles.settingCopy}>
                           <Text style={[styles.settingTitle, { color: theme.text }]}>Custom accent</Text>
                           <Text style={[styles.settingDescription, { color: theme.textSecondary }]}>Enter the color code you want Orion to use.</Text>
@@ -336,8 +315,8 @@ export default function MobileSettingsScreen() {
                       <View style={styles.settingCopy}>
                         <Text style={[styles.settingTitle, { color: theme.text }]}>Follow system appearance</Text>
                         <Text style={[styles.settingDescription, { color: theme.textSecondary }]}>
-                          Use {lightTheme === "custom-light" ? "Custom Light" : THEME_LABELS[lightTheme]} in light mode
-                          and {darkTheme === "custom" ? "Custom Dark" : THEME_LABELS[darkTheme]} in dark mode.
+                          Use {THEME_NAMES[lightTheme]} in light mode
+                          and {THEME_NAMES[darkTheme]} in dark mode.
                         </Text>
                       </View>
                       <Switch
@@ -379,7 +358,7 @@ export default function MobileSettingsScreen() {
                               styles.profileOption,
                               {
                                 backgroundColor: selected ? theme.accentSoft : theme.elevated,
-                                borderColor: selected ? theme.accent : theme.border,
+                                borderColor: selected ? theme.accent : pressed ? theme.border : decorativePresentationBorder(theme),
                               },
                               pressed && { backgroundColor: theme.surfaceHover },
                             ]}
@@ -498,6 +477,7 @@ export default function MobileSettingsScreen() {
       importantForAccessibility={studioOpen ? "no-hide-descendants" : "auto"}
       accessibilityElementsHidden={studioOpen}>
       <MobilePageHeader
+        reserveFloatingTriggerInLandscape
         eyebrow="ORION MOBILE"
         title="Settings"
         subtitle="Customize Orion Mobile on this device."
@@ -510,7 +490,7 @@ export default function MobileSettingsScreen() {
       />
 
       {preferenceSaveError && (
-        <View style={[styles.saveNotice, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
+        <View style={[styles.saveNotice, { backgroundColor: theme.elevated, borderColor: decorativePresentationBorder(theme) }]}>
           <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.noticeText, { color: theme.text }]}>
             Changes weren’t saved. {preferenceSaveError}
           </Text>

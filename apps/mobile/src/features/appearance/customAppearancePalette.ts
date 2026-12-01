@@ -7,6 +7,14 @@ export const CUSTOM_PALETTE_ROLES = ["accent", "background", "surface", "text", 
 export type CustomPaletteRole = typeof CUSTOM_PALETTE_ROLES[number];
 export type CustomPaletteProfile = "light" | "dark";
 export type CustomPaletteOverrides = Record<CustomPaletteRole, string | null>;
+
+export const ARCTIC_BLUE_COLORS: Readonly<Record<CustomPaletteRole, string>> = Object.freeze({
+  background: "#F7F7F7",
+  accent: "#0F2650",
+  surface: "#FFFFFF",
+  text: "#172B49",
+  border: "#69778D",
+});
 export type PaletteIssue = { role: CustomPaletteRole; code: "invalid-hex" | "scheme-luminance" | "text-contrast" };
 export type PaletteRoleColor = {
   requestedColor: string | null;

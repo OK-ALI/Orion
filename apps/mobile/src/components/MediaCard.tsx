@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { View, Text, StyleSheet, Image, Pressable, Platform, StyleProp, ViewStyle } from 'react-native';
 import { semantic, radii, spacing, fontSizes } from '@orion/shared/tokens';
 import { imgUrl } from '@orion/shared/api';
@@ -7,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLibraryVisual } from '../context/LibraryContext';
 import { useOrionTheme } from '../context/ThemeContext';
+import { usesContrastSafePresentation } from '../features/appearance/appearanceStudioContrast';
 import { useMobileDownloadAvailability } from '../features/downloads/MobileDownloadAvailabilityContext';
 
 
@@ -30,9 +32,12 @@ interface MediaCardProps {
 export function MediaCard({ item, onPress, width = 140, height = 210, style, watched, disabled = false, contextLabel }: MediaCardProps) {
   const { isSaved, toggleSave, isItemFullyWatched } = useLibraryVisual();
   const { theme, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
-  const adaptive = effectiveAppearanceThemeId === 'custom-light'
-    || (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive');
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering);
+  const arctic = theme.id === 'arctic-blue';
+  const [focused, setFocused] = useState(false);
   const BadgeSurface = adaptive ? View : BlurView;
+  const adaptiveBadge = arctic ? styles.arcticBadge : styles.mediaBadge;
   const tint = theme.dark ? 'dark' : 'light';
   const badgeForeground = adaptive ? '#FFFFFF' : theme.text;
   const isMovie = item.media_type === 'movie' || !item.name;
@@ -79,12 +84,15 @@ export function MediaCard({ item, onPress, width = 140, height = 210, style, wat
         if (event.nativeEvent.actionName === 'longpress') toggleSave(item);
       }}
       onPress={onPress}
+      onFocus={arctic && !disabled ? () => setFocused(true) : undefined}
+      onBlur={arctic ? () => setFocused(false) : undefined}
       onLongPress={disabled ? undefined : () => toggleSave(item)}
       delayLongPress={300}
     >
       {({ pressed }) => (
         <>
-          <View style={[styles.imageContainer, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={[styles.imageContainer, { backgroundColor: theme.surface, borderColor: theme.border },
+            arctic && !!poster && styles.arcticPosterBorder]}>
             {poster ? (
               <Image accessible={false} source={{ uri: poster }} style={styles.image} />
             ) : (
@@ -117,7 +125,7 @@ export function MediaCard({ item, onPress, width = 140, height = 210, style, wat
                 ]}
               >
                 <BadgeSurface {...(adaptive ? {} : { intensity: 42, tint })}
-                  style={adaptive ? [styles.downloadedBadge, styles.mediaBadge] : styles.downloadedBadge}>
+                  style={adaptive ? [styles.downloadedBadge, adaptiveBadge] : styles.downloadedBadge}>
                   <Ionicons name="download-outline" size={12} color={badgeForeground} />
                   {!isMovie && (
                     <Text style={[styles.downloadedBadgeText, { color: badgeForeground }]}>
@@ -165,10 +173,15 @@ export function MediaCard({ item, onPress, width = 140, height = 210, style, wat
             {!!item.vote_average && item.vote_average > 0 && (
               <View pointerEvents="none" style={styles.ratingBadgeWrapper}>
                 <BadgeSurface {...(adaptive ? {} : { intensity: 60, tint })}
-                  style={adaptive ? [styles.ratingBadge, styles.mediaBadge] : styles.ratingBadge}>
+                  style={adaptive ? [styles.ratingBadge, adaptiveBadge] : styles.ratingBadge}>
                   <Ionicons name="star" size={10} color={semantic.warning} />
                   <Text style={[styles.ratingText, { color: badgeForeground }]}>{item.vote_average.toFixed(1)}</Text>
                 </BadgeSurface>
+              </View>
+            )}
+            {arctic && focused && !disabled && (
+              <View pointerEvents="none" style={[styles.posterFocus, { borderColor: theme.onAccent }]}>
+                <View style={[styles.posterFocusInner, { borderColor: theme.accent }]} />
               </View>
             )}
           </View>
@@ -192,6 +205,10 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.97 }],
   },
   mediaBadge: { backgroundColor: '#16161C' },
+  arcticBadge: { backgroundColor: 'rgba(10,16,25,0.70)' },
+  arcticPosterBorder: { borderWidth: StyleSheet.hairlineWidth },
+  posterFocus: { ...StyleSheet.absoluteFill, borderWidth: 2, borderRadius: radii.md },
+  posterFocusInner: { flex: 1, borderWidth: 2, borderRadius: radii.md - 2 },
   imageContainer: {
     flex: 1,
     borderRadius: radii.md,

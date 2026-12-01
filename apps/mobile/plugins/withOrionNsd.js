@@ -9,6 +9,7 @@ const {
 
 const PACKAGE_PATH = ['com', 'okali', 'orion', 'smartconnect'];
 const NATIVE_SOURCE = path.join(__dirname, 'orion-nsd-native');
+const PIN_IME_SOURCES = ['OrionNsdPackage.kt', 'OrionConnectPinImeModule.kt'];
 
 function ensurePermission(manifest, permission) {
   const permissions = manifest.manifest['uses-permission'] || [];
@@ -46,20 +47,19 @@ function withNsdMainApplication(config) {
   });
 }
 
+function copyNsdSources(androidRoot, names) {
+  const packageRoot = path.join(androidRoot, 'app', 'src', 'main', 'java', ...PACKAGE_PATH);
+  fs.mkdirSync(packageRoot, { recursive: true });
+  for (const name of names) fs.copyFileSync(path.join(NATIVE_SOURCE, name), path.join(packageRoot, name));
+}
+
+function syncOrionConnectPinImeSources(androidRoot) {
+  copyNsdSources(androidRoot, PIN_IME_SOURCES);
+}
+
 function withNsdSources(config) {
   return withDangerousMod(config, ['android', async (nextConfig) => {
-    const packageRoot = path.join(
-      nextConfig.modRequest.platformProjectRoot,
-      'app',
-      'src',
-      'main',
-      'java',
-      ...PACKAGE_PATH,
-    );
-    fs.mkdirSync(packageRoot, { recursive: true });
-    for (const name of ['OrionNsdModule.kt', 'OrionNsdPackage.kt', 'OrionSecureConnectModule.kt']) {
-      fs.copyFileSync(path.join(NATIVE_SOURCE, name), path.join(packageRoot, name));
-    }
+    copyNsdSources(nextConfig.modRequest.platformProjectRoot, ['OrionNsdModule.kt', 'OrionSecureConnectModule.kt', ...PIN_IME_SOURCES]);
     return nextConfig;
   }]);
 }
@@ -70,3 +70,4 @@ module.exports = function withOrionNsd(config) {
   config = withNsdSources(config);
   return config;
 };
+module.exports.syncOrionConnectPinImeSources = syncOrionConnectPinImeSources;

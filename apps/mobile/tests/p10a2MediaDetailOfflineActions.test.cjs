@@ -418,25 +418,34 @@ test('Movie and TV hero metadata stays readable over bright and dark artwork in 
     light: { ...blank, background: '#777777', surface: '#888888', text: '#000000', accent: '#FF0090' },
     dark: { colors: { ...blank, background: '#747474', surface: '#747474', accent: '#08001B' }, rendering: 'adaptive' },
   } };
-  for (const [profile, effectiveAppearanceThemeId] of [['light', 'custom-light'], ['dark', 'custom']]) {
+  for (const [profile, effectiveAppearanceThemeId] of [['light', 'custom-light'], ['dark', 'custom'], ['light', 'arctic-blue']]) {
     assert.deepEqual(resolveCustomProfile(advancedAppearanceChoices, profile).issues, []);
     const theme = resolveAppliedAppearancePalette(effectiveAppearanceThemeId, advancedAppearanceChoices);
-    for (const type of ['movie', 'tv']) {
+    for (const [type, anime] of [['movie', false], ['tv', false], ['tv', true]]) {
+      const arctic = effectiveAppearanceThemeId === 'arctic-blue';
       const h = harness({ type, movieWatched: true, appearance: { effectiveAppearanceThemeId, advancedAppearanceChoices, theme } });
       try {
-        h.requests[0].resolve({ ...titleResponse(1, type), vote_average: 8.1, runtime: 109,
-          backdrop_path: '/synthetic-extremes.jpg', genres: [{ id: 28, name: 'Action' }] });
+        const longTitle = 'A long media title that wraps alongside the poster at large text sizes';
+        h.requests[0].resolve({ ...titleResponse(1, type), title: longTitle, name: longTitle, vote_average: 8.1, runtime: 109,
+          backdrop_path: '/synthetic-extremes.jpg', origin_country: anime ? ['JP'] : ['US'],
+          original_language: anime ? 'ja' : 'en', genres: anime ? [{ id: 16, name: 'Animation' }] : [{ id: 28, name: 'Action' }] });
         await h.settle();
         const nodes = h.nodes();
         const header = nodes.find(n => n.props.accessibilityRole === 'header' &&
-          n.props.children === (type === 'movie' ? 'Remote title 1' : 'Remote series 1'));
+          n.props.children === longTitle);
         const backing = nodes.find(n => n.props.pointerEvents === 'none' &&
           style(n.props.style).backgroundColor === 'rgba(0,0,0,0.72)');
         assert.ok(header);
-        assert.ok(backing);
+        assert.equal(Boolean(backing), !arctic);
+        assert.equal(header.props.numberOfLines, undefined);
         assert.ok(nodes.some(n => n.type === 'Image' && n.props.source?.uri === '/synthetic-extremes.jpg'));
         const gradient = nodes.find(n => n.type === 'LinearGradient' && n.props.locations?.length === 4);
         assert.equal(gradient.props.colors.at(-1), theme.background);
+        if (arctic) assert.ok(gradient.props.locations[2] <= (280 - 80) / 280);
+        const lightStop = gradient.props.colors[2];
+        const panel = arctic
+          ? `rgba(${[1, 3, 5].map(i => parseInt(lightStop.slice(i, i + 2), 16)).join(',')},${parseInt(lightStop.slice(7), 16) / 255})`
+          : style(backing.props.style).backgroundColor;
         const getText = copy => nodes.find(n => n.type === 'Text' && n.props.children === copy);
         const rating = nodes.find(n => n.props.children?.some?.(child => child?.props?.children === '8.1'));
         const hd = nodes.find(n => n.props.children === getText('HD'));
@@ -446,17 +455,17 @@ test('Movie and TV hero metadata stays readable over bright and dark artwork in 
           const icon = badge.find(node => node.type === 'Ionicons' && node.props.name === 'checkmark-circle');
           assert.ok(label && icon);
           const backgrounds = ['#000000', '#FFFFFF', theme.background].map(artwork =>
-            compositePaletteColor(style(backing.props.style).backgroundColor, artwork));
-          for (const background of [...backgrounds, '#44403B']) {
-            assert.ok(paletteContrast(style(label.props.style).color, background) >= 4.5);
+            compositePaletteColor(panel, artwork));
+          for (const background of arctic ? backgrounds : [...backgrounds, '#44403B']) {
+            assert.ok(paletteContrast(style(label.props.style).color, background) >= (arctic ? 6.5 : 4.5));
             assert.ok(paletteContrast(icon.props.color, background) >= 3);
           }
         } else {
           assert.deepEqual(badge, []);
         }
         for (const artwork of ['#000000', '#FFFFFF', theme.background]) {
-          const behind = compositePaletteColor(style(backing.props.style).backgroundColor, artwork);
-          for (const text of [header, getText('2024'), getText(type === 'movie' ? '109m' : '3 Seasons'), getText('Action')]) {
+          const behind = compositePaletteColor(panel, artwork);
+          for (const text of [header, getText('2024'), getText(type === 'movie' ? '109m' : '3 Seasons'), getText(anime ? 'Animation' : 'Action')]) {
             assert.ok(paletteContrast(style(text.props.style).color, behind) >= 4.5);
           }
           const ratingFill = compositePaletteColor(style(rating.props.style).backgroundColor, behind);

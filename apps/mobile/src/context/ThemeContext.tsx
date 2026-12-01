@@ -11,11 +11,11 @@ import {
   type MobileAppearanceThemeId, type PreferenceRecovery, type ThemePreferencesV3,
 } from "../features/appearance/appearancePreferences";
 import {
-  describeCustomPalette, resolveAdaptiveCustomPalette, type CustomPaletteProfile,
+  ARCTIC_BLUE_COLORS, describeCustomPalette, resolveAdaptiveCustomPalette, type CustomPaletteProfile,
 } from "../features/appearance/customAppearancePalette";
 
 export interface MobileThemeTokens {
-  id: OrionThemeId;
+  id: OrionThemeId | "arctic-blue";
   dark: boolean;
   background: string;
   elevated: string;
@@ -108,6 +108,11 @@ const THEMES: Record<OrionThemeId, MobileThemeTokens> = {
   },
 };
 
+export const ARCTIC_BLUE_THEME: Readonly<MobileThemeTokens> = Object.freeze({
+  ...resolveAdaptiveCustomPalette(THEMES["projector-silver"], "light", ARCTIC_BLUE_COLORS).palette,
+  id: "arctic-blue",
+});
+
 interface ThemeContextValue {
   systemReducedMotion: boolean | null;
   theme: MobileThemeTokens;
@@ -155,6 +160,7 @@ export function resolveCustomProfile(choices: AdvancedAppearanceChoices, profile
 export function resolveAppliedAppearancePalette(
   id: MobileAppearanceThemeId, choices: AdvancedAppearanceChoices,
 ): MobileThemeTokens {
+  if (id === "arctic-blue") return ARCTIC_BLUE_THEME;
   if (id === "custom-light") return resolveCustomProfile(choices, "light").palette;
   if (id === "custom") return choices.custom.dark.rendering === "legacy"
     ? resolvePalette("custom", choices.custom.dark.colors.accent)
@@ -166,7 +172,7 @@ export function resolveAppliedAppearancePalette(
 export function resolvePlaybackPresentationPalette(
   id: MobileAppearanceThemeId, choices: AdvancedAppearanceChoices,
 ): MobileThemeTokens {
-  if (id === "custom-light") return THEMES["projector-silver"];
+  if (id === "custom-light" || id === "arctic-blue") return THEMES["projector-silver"];
   if (id === "custom" && choices.custom.dark.rendering === "adaptive") return THEMES.custom;
   return resolveAppliedAppearancePalette(id, choices);
 }
@@ -336,7 +342,7 @@ export function PlayerPresentationTheme({ children }: { children: React.ReactNod
   const appearance = useOrionTheme();
   const value = useMemo(() => {
     const { effectiveAppearanceThemeId, advancedAppearanceChoices, theme } = appearance;
-    if (effectiveAppearanceThemeId !== "custom-light" &&
+    if (effectiveAppearanceThemeId !== "custom-light" && effectiveAppearanceThemeId !== "arctic-blue" &&
         !(effectiveAppearanceThemeId === "custom" && advancedAppearanceChoices.custom.dark.rendering === "adaptive")) {
       return appearance;
     }

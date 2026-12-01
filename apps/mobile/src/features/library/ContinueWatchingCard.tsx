@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { imgUrl } from '@orion/shared/api';
 import type { ContinueWatchingEntry } from '@orion/shared/types';
 import { useOrionTheme } from '../../context/ThemeContext';
+import { decorativePresentationBorder, usesContrastSafePresentation } from '../appearance/appearanceStudioContrast';
 import { compositePaletteColor, paletteContrast } from '../appearance/customAppearancePalette';
 import { progressDescription } from './playbackFormatting';
 import { useResponsiveLayout } from '../../services/responsive';
@@ -38,8 +39,8 @@ export function ContinueWatchingCard({
   const { width, shortestEdge } = useResponsiveLayout();
   const { theme, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
   const [resumeFocused, setResumeFocused] = useState(false);
-  const adaptive = effectiveAppearanceThemeId === 'custom-light' ||
-    (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive');
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering);
   const resumePress = adaptive && paletteContrast(
     fadedOverCard(theme.onAccent, theme.elevated),
     fadedOverCard(theme.accent, theme.elevated),
@@ -61,7 +62,7 @@ export function ContinueWatchingCard({
     : 0;
 
   return (
-    <View style={[styles.card, !isLibrary && styles.homeCard, { width: cardWidth, backgroundColor: theme.elevated, borderColor: theme.border }]}>
+    <View style={[styles.card, !isLibrary && styles.homeCard, { width: cardWidth, backgroundColor: theme.elevated, borderColor: decorativePresentationBorder(theme) }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${mediaIdentity.title}`}

@@ -3,7 +3,8 @@ import {
   resetAdvancedPaletteProfile,
   type AdvancedAppearanceChoices, type AppearanceScheme, type MobileAppearanceThemeId, type ThemePreferencesV3,
 } from "./appearancePreferences";
-import type { CustomPaletteProfile, CustomPaletteRole, PaletteIssue } from "./customAppearancePalette";
+import { ARCTIC_BLUE_COLORS, CUSTOM_PALETTE_ROLES, type CustomPaletteProfile, type CustomPaletteRole,
+  type PaletteIssue } from "./customAppearancePalette";
 
 export type StudioThemeGroup = AppearanceScheme | "fixed";
 export type StudioColorTarget = { profile: CustomPaletteProfile; role: CustomPaletteRole };
@@ -15,6 +16,7 @@ export const THEME_NAMES: Record<MobileAppearanceThemeId, string> = {
   mocha: "Mocha",
   slate: "Slate",
   "projector-silver": "Projector Silver",
+  "arctic-blue": "Arctic Blue",
   custom: "Custom Dark",
   "custom-light": "Custom Light",
 };
@@ -25,14 +27,15 @@ export const THEME_DETAILS: Record<MobileAppearanceThemeId, string> = {
   mocha: "Warm cinema tones with softer contrast.",
   slate: "Cool blue-gray tones for a calmer screen.",
   "projector-silver": "A bright projector-inspired light theme.",
+  "arctic-blue": "Deep navy on a soft, neutral canvas.",
   custom: "Your colors on Orion’s dark canvas.",
   "custom-light": "Your colors on Orion’s light canvas.",
 };
 
-const lightThemes = ["projector-silver", "custom-light"] as const;
+const lightThemes = ["projector-silver", "arctic-blue", "custom-light"] as const;
 const darkThemes = ["midnight-premiere", "amoled", "mocha", "slate", "custom"] as const;
 export const STUDIO_THEME_CHOICES = { light: lightThemes, dark: darkThemes,
-  fixed: ["midnight-premiere", "amoled", "mocha", "slate", "projector-silver", "custom", "custom-light"] as const };
+  fixed: ["midnight-premiere", "amoled", "mocha", "slate", "projector-silver", "arctic-blue", "custom", "custom-light"] as const };
 export const PROFILE_NAMES = { light: THEME_NAMES["custom-light"], dark: THEME_NAMES.custom };
 export const ROLE_NAMES = { accent: "Accent", background: "Background", surface: "Surface", text: "Text", border: "Border" };
 
@@ -77,6 +80,16 @@ export function withStudioColor(draft: AdvancedAppearanceChoices, target: Studio
 
 export function restoreStudioPalette(draft: AdvancedAppearanceChoices, profile: CustomPaletteProfile) {
   return resetAdvancedPaletteProfile(draft, profile);
+}
+
+export function willReplaceCustomLight(opening: AdvancedAppearanceChoices, draft: AdvancedAppearanceChoices): boolean {
+  return draft.replaceLightPalette === true || draft.resetProfiles?.includes("light") === true
+    || CUSTOM_PALETTE_ROLES.some(role =>
+      opening.custom.light[role] !== null || draft.custom.light[role] !== opening.custom.light[role]);
+}
+
+export function copyArcticBlueToCustomLight(draft: AdvancedAppearanceChoices): AdvancedAppearanceChoices {
+  return { ...draft, replaceLightPalette: true, custom: { ...draft.custom, light: { ...ARCTIC_BLUE_COLORS } } };
 }
 
 export function getStudioDraftPlan(opening: AdvancedAppearanceChoices, draft: AdvancedAppearanceChoices,

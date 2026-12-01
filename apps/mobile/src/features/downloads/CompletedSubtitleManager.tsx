@@ -10,9 +10,10 @@ import { addNativeCompletedSubtitleV1, removeNativeCompletedSubtitleV1 } from '.
 interface Props {
   asset: MobileDownloadAssetV1 | null;
   onClose: () => void;
+  sharedArcticBackdrop?: boolean;
 }
 
-export function CompletedSubtitleManager({ asset, onClose }: Props) {
+export function CompletedSubtitleManager({ asset, onClose, sharedArcticBackdrop = false }: Props) {
   const { theme } = useOrionTheme();
   const [discovery, setDiscovery] = useState<MobileDownloadSubtitleDiscoveryV1 | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,9 +60,10 @@ export function CompletedSubtitleManager({ asset, onClose }: Props) {
   const saved = asset?.tracks.filter((track) => track.kind === 'subtitle') || [];
   const options = discovery?.tracks.filter((track) => !saved.some((entry) => entry.id === track.id)) || [];
   return (
-    <Modal visible={asset !== null} transparent animationType="fade" onRequestClose={() => { if (!busy) onClose(); }}>
-      <View style={[styles.scrim, { backgroundColor: theme.mediaScrim }]}>
-        <View style={[styles.card, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
+    <Modal visible={asset !== null} transparent animationType={sharedArcticBackdrop ? 'none' : 'fade'}
+      statusBarTranslucent={sharedArcticBackdrop || undefined} onRequestClose={() => { if (!busy) onClose(); }}>
+      <View style={[styles.scrim, { backgroundColor: sharedArcticBackdrop ? 'transparent' : theme.mediaScrim }]}>
+        <View accessibilityViewIsModal={sharedArcticBackdrop || undefined} style={[styles.card, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
           <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>Manage Subtitles</Text>
           <Text style={[styles.body, { color: theme.textSecondary }]} numberOfLines={2}>{asset?.media.title}. Saved subtitle files live beside this video. Orion keeps up to two verified tracks.</Text>
           <Text style={[styles.heading, { color: theme.text }]}>Saved</Text>

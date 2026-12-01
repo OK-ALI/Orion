@@ -1,23 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  findNodeHandle,
   InteractionManager,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
+  NativeModules,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { CameraView } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { radii, spacing } from '@orion/shared/tokens';
 import { useOrionTheme } from '../../context/ThemeContext';
+import { useResponsiveLayout } from '../../services/responsive';
+import { ArcticModalScrim, usesInheritedArcticModalStatusBar } from '../../components/ArcticModalStatusBar';
 import { createConnectStyles } from './connectStyles';
 import type { ConnectController } from './useConnectController';
 
@@ -25,11 +28,32 @@ interface SmartConnectPairingModalProps {
   controller: ConnectController;
 }
 
+interface PinFocusRequest {
+  input: TextInput;
+  pending: boolean;
+  task?: ReturnType<typeof InteractionManager.runAfterInteractions>;
+}
+
+interface AndroidPinIme {
+  showPinKeyboard(tag: number, requestId: number): Promise<boolean>;
+  cancelPinKeyboard(requestId: number): void;
+}
+
+let nextPinImeRequestId = 0;
+
 export function SmartConnectPairingModal({ controller }: SmartConnectPairingModalProps) {
-  const { width, height } = useWindowDimensions();
+  const { width, height, isLandscape, isTablet } = useResponsiveLayout();
+  const phoneLandscape = isLandscape && !isTablet;
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const modalShown = useRef(false);
+  const initialPinFocus = useRef<PinFocusRequest | null>(null);
+  const awaitingPinBlur = useRef<TextInput | null>(null);
+  const pinEligible = useRef(false);
+  const nativeRequest = useRef<{ id: number; input: TextInput } | null>(null);
+  const pinIme: AndroidPinIme | undefined = Platform.OS === 'android' ? NativeModules?.OrionConnectPinIme : undefined;
   const { theme } = useOrionTheme();
   const styles = useMemo(() => createConnectStyles(theme), [theme]);
+  const inheritedStatusBar = usesInheritedArcticModalStatusBar(theme.id);
   const muted = theme.textMuted;
   const wide = width >= 600 || width > height;
   const {
@@ -69,7 +93,103 @@ export function SmartConnectPairingModal({ controller }: SmartConnectPairingModa
     return () => { shown.remove(); hidden.remove(); };
   }, []);
 
-  const focusPin = () => InteractionManager.runAfterInteractions(() => hiddenPinInputRef.current?.focus());
+  const pinActive = showPairingModal && pairingMethod === 'pin' && !pendingTranscript;
+  const cancelInitialFocus = useCallback(() => {
+    if (!initialPinFocus.current) return;
+    initialPinFocus.current.pending = false;
+    initialPinFocus.current.task?.cancel();
+  }, []);
+  const clearPinRequests = useCallback(() => {
+    cancelInitialFocus();
+    initialPinFocus.current = null;
+    awaitingPinBlur.current = null;
+    const pending = nativeRequest.current;
+    nativeRequest.current = null;
+    if (pending) pinIme?.cancelPinKeyboard(pending.id);
+  }, [cancelInitialFocus, pinIme]);
+
+  const requestNativePinIme = useCallback((input: TextInput) => {
+    if (!pinIme || nativeRequest.current?.input === input) return false;
+    const tag = findNodeHandle(input);
+    if (tag == null) return false;
+    if (nativeRequest.current) pinIme.cancelPinKeyboard(nativeRequest.current.id);
+    const request = { id: ++nextPinImeRequestId, input };
+    nativeRequest.current = request;
+    const onSettled = () => {
+      if (nativeRequest.current === request) nativeRequest.current = null;
+    };
+    void pinIme.showPinKeyboard(tag, request.id).then(onSettled, onSettled);
+    return true;
+  }, [pinIme]);
+
+  const focusShownPin = useCallback(() => {
+    const input = hiddenPinInputRef.current;
+    if (!pinEligible.current || !modalShown.current || !input || initialPinFocus.current?.input === input) return;
+    if (pinIme) {
+      if (requestNativePinIme(input)) initialPinFocus.current = { input, pending: false };
+      return;
+    }
+    const request: PinFocusRequest = { input, pending: true };
+    initialPinFocus.current = request;
+    request.task = InteractionManager.runAfterInteractions(() => {
+      if (!request.pending || !modalShown.current || initialPinFocus.current !== request || hiddenPinInputRef.current !== input) return;
+      request.pending = false;
+      input.focus();
+    });
+  }, [hiddenPinInputRef, pinIme, requestNativePinIme]);
+
+  useEffect(() => {
+    pinEligible.current = pinActive;
+    if (!showPairingModal) {
+      modalShown.current = false;
+      setKeyboardVisible(false);
+    }
+    if (pinActive) focusShownPin();
+    else clearPinRequests();
+  }, [clearPinRequests, focusShownPin, pinActive, showPairingModal]);
+  useEffect(() => () => {
+    pinEligible.current = false;
+    clearPinRequests();
+  }, [clearPinRequests]);
+
+  const focusPin = () => {
+    const input = hiddenPinInputRef.current;
+    if (!pinEligible.current || !modalShown.current || !input || awaitingPinBlur.current) return;
+    cancelInitialFocus();
+    if (pinIme) {
+      if (!Keyboard.isVisible() || !input.isFocused()) requestNativePinIme(input);
+      return;
+    }
+    if (Platform.OS === 'android' && input.isFocused() && !Keyboard.isVisible()) {
+      // React Native drops focus() for an already-focused input, even after Android hides its IME.
+      awaitingPinBlur.current = input;
+      input.blur();
+      return;
+    }
+    input.focus();
+  };
+
+  const completePinRecovery = () => {
+    const input = awaitingPinBlur.current;
+    awaitingPinBlur.current = null;
+    if (pinEligible.current && modalShown.current && input && input === hiddenPinInputRef.current) input.focus();
+  };
+
+  const closePairing = () => {
+    modalShown.current = false;
+    pinEligible.current = false;
+    clearPinRequests();
+    setShowPairingModal(false);
+  };
+
+  const choosePairingMethod = (method: typeof pairingMethod) => {
+    if (method === 'pin' && pairingMethod === 'pin') focusPin();
+    else {
+      pinEligible.current = false;
+      clearPinRequests();
+      setPairingMethod(method);
+    }
+  };
 
   const [cameraZoom, setCameraZoom] = useState(0.04);
   const [cameraTorch, setCameraTorch] = useState(false);
@@ -78,19 +198,29 @@ export function SmartConnectPairingModal({ controller }: SmartConnectPairingModa
     <Modal
       visible={showPairingModal}
       transparent
-      animationType="fade"
-      onRequestClose={() => setShowPairingModal(false)}
-      onShow={() => { if (pairingMethod === 'pin') focusPin(); }}
+      animationType={inheritedStatusBar ? 'none' : 'fade'}
+      statusBarTranslucent={inheritedStatusBar || undefined}
+      onRequestClose={closePairing}
+      onShow={() => {
+        if (!showPairingModal) return;
+        modalShown.current = true;
+        focusShownPin();
+      }}
     >
-      <KeyboardAvoidingView style={styles.modalKeyboardAvoider} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      {inheritedStatusBar && <ArcticModalScrim />}
+      <KeyboardAvoidingView
+        style={phoneLandscape ? [styles.modalKeyboardAvoider, styles.landscapePairingOverlay, inheritedStatusBar && { backgroundColor: 'transparent' }] : styles.modalKeyboardAvoider}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <ScrollView
-          contentContainerStyle={[styles.modalOverlay, !wide && styles.modalOverlayPhone]}
+          style={phoneLandscape ? [styles.glassModalCard, styles.landscapePairingCard] : undefined}
+          contentContainerStyle={phoneLandscape ? undefined : [styles.modalOverlay, !wide && styles.modalOverlayPhone, inheritedStatusBar && { backgroundColor: 'transparent' }]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           automaticallyAdjustKeyboardInsets
           bounces={false}
         >
-          <View style={[
+          <View style={phoneLandscape ? [styles.landscapePairingContent, keyboardVisible && styles.glassModalCardKeyboard] : [
             styles.glassModalCard,
             wide ? styles.glassModalCardWide : styles.glassModalCardPhone,
             keyboardVisible && styles.glassModalCardKeyboard,
@@ -128,10 +258,7 @@ export function SmartConnectPairingModal({ controller }: SmartConnectPairingModa
                 <Pressable
                   key={method}
                   style={[styles.modalMethodTab, pairingMethod === method && styles.modalMethodTabActive]}
-                  onPress={() => {
-                    setPairingMethod(method);
-                    if (method === 'pin') focusPin();
-                  }}
+                  onPress={() => choosePairingMethod(method)}
                 >
                   <Ionicons name={icon} size={14} color={pairingMethod === method ? theme.onAccent : muted} />
                   <Text style={[styles.modalMethodTabText, pairingMethod === method && styles.modalMethodTabTextActive]}>{label}</Text>
@@ -146,6 +273,10 @@ export function SmartConnectPairingModal({ controller }: SmartConnectPairingModa
                 <Pressable style={styles.pinInputRow} onPress={focusPin}>
                   <TextInput
                     ref={hiddenPinInputRef}
+                    nativeID="orion-connect-pairing-pin"
+                    onLayout={focusShownPin}
+                    onBlur={completePinRecovery}
+                    disableFullscreenUI={Platform.OS === 'android' && phoneLandscape ? true : undefined}
                     style={styles.pinInputControl}
                     value={pinCode}
                     onChangeText={handlePinChange}
@@ -195,7 +326,7 @@ export function SmartConnectPairingModal({ controller }: SmartConnectPairingModa
                 <Pressable style={({ pressed }) => [styles.confirmBtn, pressed && { opacity: 0.85 }]} onPress={() => handleConnect()} disabled={isConnecting || connectionState === 'locked-out'}>
                   <Text style={styles.confirmBtnText}>{isDiscovering ? 'Finding Orion Desktop…' : isConnecting ? 'Verifying & Pairing…' : 'Verify & Connect'}</Text>
                 </Pressable>
-                <Pressable onPress={() => setPairingMethod('ip')} style={styles.modalTextAction}>
+                <Pressable onPress={() => choosePairingMethod('ip')} style={styles.modalTextAction}>
                   <Text style={styles.modalTextActionLabel}>Desktop not found? Use Direct IP</Text>
                 </Pressable>
                 <Pressable onPress={() => void discoverDesktop()} style={styles.modalTextAction} disabled={isDiscovering}>
@@ -295,7 +426,7 @@ export function SmartConnectPairingModal({ controller }: SmartConnectPairingModa
                 {/expired/i.test(pairError) && <Text style={styles.pairErrorHelp}>Select New code in Orion Desktop, then enter the refreshed code here.</Text>}
               </View>
             ) : null}
-            <Pressable style={styles.cancelBtnFull} onPress={() => setShowPairingModal(false)}><Text style={styles.cancelBtnText}>Cancel</Text></Pressable>
+            <Pressable style={styles.cancelBtnFull} onPress={closePairing}><Text style={styles.cancelBtnText}>Cancel</Text></Pressable>
               </>
             )}
           </View>

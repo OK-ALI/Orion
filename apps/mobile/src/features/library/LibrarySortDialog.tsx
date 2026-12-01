@@ -1,6 +1,8 @@
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { ArcticModalScrim, usesInheritedArcticModalStatusBar } from '../../components/ArcticModalStatusBar';
 import { useOrionTheme } from '../../context/ThemeContext';
+import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import { resolveMotionPolicy } from '../../services/motionPolicy';
 import {
   MOBILE_LIBRARY_SORT_OPTIONS,
@@ -24,25 +26,27 @@ export function LibrarySortDialog({
 }: LibrarySortDialogProps) {
   const { theme, preferences, systemReducedMotion } = useOrionTheme();
   const motion = resolveMotionPolicy(preferences?.reducedMotion === true, systemReducedMotion);
+  const inheritedStatusBar = usesInheritedArcticModalStatusBar(theme.id);
   return (
     <Modal
       visible={visible}
       transparent
-      animationType={motion.reduceMotion ? 'fade' : 'slide'}
+      animationType={inheritedStatusBar ? 'none' : motion.reduceMotion ? 'fade' : 'slide'}
       onRequestClose={onDismiss}
       statusBarTranslucent
     >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close sort options"
-        style={[styles.backdrop, { backgroundColor: theme.mediaScrim }]}
+        style={[styles.backdrop, { backgroundColor: inheritedStatusBar ? 'transparent' : theme.mediaScrim }]}
         onPress={onDismiss}
       >
+        {inheritedStatusBar && <ArcticModalScrim />}
         <Pressable
           accessibilityRole="none"
           accessibilityViewIsModal
           onPress={(event) => event.stopPropagation()}
-          style={[styles.sheet, { backgroundColor: theme.elevated, borderColor: theme.border }]}
+          style={[styles.sheet, { backgroundColor: theme.elevated, borderColor: decorativePresentationBorder(theme) }]}
         >
           <View style={styles.heading}>
             <View>
@@ -76,7 +80,7 @@ export function LibrarySortDialog({
                   style={({ pressed }) => [
                     styles.option,
                     {
-                      borderColor: checked ? theme.accent : theme.border,
+                      borderColor: checked ? theme.accent : pressed ? theme.border : decorativePresentationBorder(theme),
                       backgroundColor: checked ? theme.accentSoft : theme.surface,
                     },
                     pressed && styles.pressed,

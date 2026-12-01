@@ -1,4 +1,4 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { radii, spacing } from '@orion/shared/tokens';
 import { useOrionTheme } from '../../context/ThemeContext';
@@ -20,7 +20,8 @@ export function ResumePlaybackPrompt({
   onChoose: (choice: ResumePlaybackChoice) => void;
   onCancel: () => void;
 }) {
-  const { theme } = useOrionTheme();
+  const { theme, effectiveAppearanceThemeId } = useOrionTheme();
+  const arcticStatusBar = Platform.OS === 'android' && effectiveAppearanceThemeId === 'arctic-blue';
   const { width, height } = useWindowDimensions();
   const switching = Boolean(targetSourceLabel);
   const compactLandscape = width > height && height < 600;
@@ -120,6 +121,7 @@ export function ResumePlaybackPrompt({
 
   return (
     <Modal transparent statusBarTranslucent animationType="fade" onRequestClose={onCancel}>
+      {arcticStatusBar && <StatusBar barStyle="light-content" />}
       <ScrollView
         style={[styles.backdrop, { backgroundColor: theme.mediaScrim }]}
         contentContainerStyle={[

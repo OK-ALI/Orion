@@ -14,6 +14,7 @@ import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 
 import type { ContinueWatchingEntry } from '@orion/shared/types';
 import { useLibrary } from '../../context/LibraryContext';
 import { useOrionTheme } from '../../context/ThemeContext';
+import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import { resolveMotionPolicy } from '../../services/motionPolicy';
 import { MediaCard } from '../../components/MediaCard';
 import { MobilePageHeader } from '../../components/MobilePageHeader';
@@ -265,7 +266,7 @@ export default function LibraryScreen() {
 
   return (
     <View style={[styles.safeArea, { backgroundColor: theme.background }]}>
-      <MobilePageHeader eyebrow="YOUR STORIES" title="Library" subtitle="Saved stories, progress and watch history." trailing={historyAction} />
+      <MobilePageHeader reserveFloatingTriggerInLandscape eyebrow="YOUR STORIES" title="Library" subtitle="Saved stories, progress and watch history." trailing={historyAction} />
       <View style={[styles.tabsFrame, styles.tabs, { paddingHorizontal: horizontalPadding }]}>
           {TABS.map((tab, index) => {
             const active = activeTab === tab.id;
@@ -280,7 +281,7 @@ export default function LibraryScreen() {
                 style={({ pressed }) => [
                   styles.tab,
                   width < 430 && styles.tabCompact,
-                  { backgroundColor: active ? theme.accentSoft : theme.surface, borderColor: active ? theme.accent : theme.border },
+                  { backgroundColor: active ? theme.accentSoft : theme.surface, borderColor: active ? theme.accent : pressed ? theme.border : decorativePresentationBorder(theme) },
                   pressed && styles.pressed,
                 ]}
               >
@@ -309,7 +310,7 @@ export default function LibraryScreen() {
                 ListHeaderComponent={(
                   <View style={styles.savedFilterFrame}>
                     <View
-                      style={[styles.savedControlDeck, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                      style={[styles.savedControlDeck, { backgroundColor: theme.surface, borderColor: decorativePresentationBorder(theme) }]}
                     >
                       <View style={styles.savedControlRow}>
                         {MOBILE_LIBRARY_MEDIA_FILTERS.map((filter) => {
@@ -364,7 +365,7 @@ export default function LibraryScreen() {
                           <Ionicons name="chevron-down" size={14} color={theme.textMuted} />
                         </Pressable>
                       </View>
-                      <View style={[styles.savedControlDivider, { backgroundColor: theme.border }]} />
+                      <View style={[styles.savedControlDivider, { backgroundColor: decorativePresentationBorder(theme) }]} />
                       <View style={styles.savedControlRow}>
                         {SAVED_FILTERS.map((filter) => {
                           const active = savedFilter === filter.id;

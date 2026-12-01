@@ -9,7 +9,7 @@ const themePath = source + 'context/ThemeContext.tsx';
 const noop = () => {};
 const pure = loader({ react: { createContext: () => ({}) }, 'react-native': {},
   '../services/storageAdapter': {}, '../hooks/useSystemReducedMotion': {} });
-const { ORION_MOBILE_THEMES, resolvePalette, resolveCustomProfile } = pure(themePath);
+const { ARCTIC_BLUE_THEME, ORION_MOBILE_THEMES, resolvePalette, resolveCustomProfile } = pure(themePath);
 const { compositePaletteColor, inheritedCustomPalette, paletteContrast } =
   pure(source + 'features/appearance/customAppearancePalette.ts');
 const blank = inheritedCustomPalette();
@@ -32,6 +32,7 @@ const adaptiveCases = [resumeRegression, nearThreshold,
   look('light', { background: '#777777', surface: '#888888', accent: '#001408' }),
   look('light', { background: '#F8F1DC', surface: '#EDDBDB', accent: '#FF0090' }),
   look('dark', { background: '#191522', surface: '#24162C', accent: '#00FF00' })];
+adaptiveCases.push({ ...look('light', {}), theme: ARCTIC_BLUE_THEME, effectiveAppearanceThemeId: 'arctic-blue' });
 const legacyCases = [...Object.entries(ORION_MOBILE_THEMES).map(([id, theme]) => ({
   effectiveAppearanceThemeId: id, theme,
 })), { effectiveAppearanceThemeId: 'custom', theme: resolvePalette('custom', '#285E95') }]

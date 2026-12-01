@@ -372,6 +372,64 @@ function v2Record(extra = {}) {
 const blankColors = { accent: null, background: null, surface: null, text: null, border: null };
 const setupV3 = (storage = createStorage()) => loadAdvancedThemePreferences(storage, 'dark', false).preferences;
 
+test('Arctic Blue is additive to V3 with a legacy Light projection and independent system slots', async t => {
+  const old = v2Record({ manualTheme: 'arctic-blue', lightTheme: 'arctic-blue', darkTheme: 'amoled' });
+  const prior = createStorage({ [V2_KEY]: old });
+  const historical = setupV3(prior);
+  assert.equal(historical.lightTheme, 'projector-silver');
+  assert.equal(historical.darkTheme, 'amoled');
+  assert.equal(historical.custom.dark.colors.accent, '#254DA8');
+  assert.deepEqual(prior.attempts, []);
+
+  const initial = { ...historical, followSystem: true, lightTheme: 'arctic-blue', manualTheme: 'slate',
+    custom: { ...historical.custom, light: { ...blankColors, border: '#304458' } } };
+  const raw = JSON.stringify(initial);
+  const storage = createStorage({ [V3_KEY]: raw, [V2_KEY]: old });
+  const app = mountTheme(t, storage, 'light');
+  assert.equal(app.frames[0], 'arctic-blue');
+  assert.equal(app.current.preferences.theme, 'projector-silver');
+  assert.equal(app.current.appearanceChoices.lightTheme, 'projector-silver');
+  assert.equal(app.current.theme.accent, '#0F2650');
+  await app.changeScheme('dark');
+  assert.equal(app.current.theme.id, 'amoled');
+  await app.changeScheme('light', false);
+  await app.appState('active');
+  assert.equal(app.current.theme.id, 'arctic-blue');
+  assert.equal(storage.get(V3_KEY), raw);
+  assert.deepEqual(storage.attempts, []);
+  app.current.setFollowSystem(false);
+  await app.settle();
+  assert.equal(app.current.theme.id, 'slate');
+  app.current.setTheme('arctic-blue');
+  await app.settle();
+  const restarted = mountTheme(t, storage, 'dark');
+  assert.equal(restarted.frames[0], 'arctic-blue');
+  assert.equal(restarted.current.preferences.reducedMotion, true);
+  assert.equal(restarted.current.advancedAppearanceChoices.darkTheme, 'amoled');
+  assert.deepEqual(JSON.parse(storage.get(V3_KEY)).custom, initial.custom);
+  assert.equal(storage.get(V2_KEY), old);
+  assert.deepEqual(storage.attempts, [V3_KEY, V3_KEY]);
+});
+
+test('A concurrent Light write rejects a whole copy even when the copied role matches its opening value', async t => {
+  const { copyArcticBlueToCustomLight } = loader()('apps/mobile/src/features/appearance/appearanceStudioDraft.ts');
+  const app = mountTheme(t, createStorage(), 'light');
+  let opening = app.current.advancedAppearanceChoices;
+  const seeded = editAdvancedPaletteRole(opening, 'light', 'accent', '#0F2650');
+  assert.deepEqual(app.current.applyAdvancedAppearanceChoices(opening, seeded), { ok: true });
+  await app.settle();
+  opening = app.current.advancedAppearanceChoices;
+  const copy = copyArcticBlueToCustomLight(opening);
+  const concurrent = editAdvancedPaletteRole(opening, 'light', 'accent', '#834471');
+  assert.deepEqual(app.current.applyAdvancedAppearanceChoices(opening, concurrent), { ok: true });
+  await app.settle();
+  const rejected = app.current.applyAdvancedAppearanceChoices(opening, copy);
+  assert.equal(rejected.ok, false);
+  assert.match(rejected.message, /Appearance changed while you were editing/);
+  assert.equal(app.current.advancedAppearanceChoices.custom.light.accent, '#834471');
+  assert.equal(app.current.advancedAppearanceChoices.custom.light.background, null);
+});
+
 test('Fresh, V1 and V2 become independent in-memory V3 without writing', () => {
   for (const records of [{}, { [LEGACY_KEY]: legacy('custom', { customAccent: '#Abc987' }) },
     { [V2_KEY]: v2Record({ manualTheme: 'slate', followSystem: true }) }]) {

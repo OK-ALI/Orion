@@ -15,9 +15,9 @@ import type { AdvancedAppearanceChoices, AppearanceScheme } from "./appearancePr
 import { studioAccentForeground, studioReadableForeground } from "./appearanceStudioContrast";
 import type { CustomPaletteProfile, CustomPaletteRole } from "./customAppearancePalette";
 import {
-  getStudioDraftPlan, getStudioLayout, getStudioPreviewTheme, readStudioColor, resetStudioSelection,
+  copyArcticBlueToCustomLight, getStudioDraftPlan, getStudioLayout, getStudioPreviewTheme, readStudioColor, resetStudioSelection,
   restoreStudioPalette, selectStudioTheme, studioBackAction, STUDIO_THEME_CHOICES, THEME_NAMES, THEME_DETAILS,
-  withStudioColor, type StudioColorTarget, type StudioThemeGroup,
+  willReplaceCustomLight, withStudioColor, type StudioColorTarget, type StudioThemeGroup,
 } from "./appearanceStudioDraft";
 
 const themeGroupNames = { light: "Light theme", dark: "Dark theme", fixed: "Fixed theme" };
@@ -43,48 +43,68 @@ export default function AppearanceStudioDialog({ onClose }: { onClose: () => voi
   const [profile, setProfile] = useState<CustomPaletteProfile>(systemScheme);
   const [pickerTarget, setPickerTarget] = useState<StudioColorTarget | null>(null);
   const [previewScheme, setPreviewScheme] = useState<AppearanceScheme>(systemScheme);
-  const [confirming, setConfirming] = useState(false);
+  const [previewSource, setPreviewSource] = useState<"assigned" | "custom" | "arctic">("assigned");
+  const [confirmation, setConfirmation] = useState<"discard" | "copy" | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const applying = useRef(false);
   const heading = useRef<Text>(null);
   const confirmationHeading = useRef<Text>(null);
+  const previewHeading = useRef<Text>(null);
+  const previewAnchor = useRef<View>(null);
+  const copyButton = useRef<View>(null);
   const closeButton = useRef<View>(null);
   const cancelButton = useRef<View>(null);
   const roleNodes = useRef<Partial<Record<CustomPaletteRole, View | null>>>({});
   const returnRole = useRef<CustomPaletteRole | null>(null);
   const picker = useRef<AccentSheetHandle>(null);
   const scroll = useRef<ScrollView>(null);
+  const scrollContent = useRef<View>(null);
   const editorOffset = useRef(0);
-  const returnFocus = useRef<"header" | "close" | "cancel" | "color" | null>(null);
+  const returnFocus = useRef<"header" | "close" | "cancel" | "color" | "copy" | "preview" | null>(null);
 
   const width = Math.max(0, Math.min(window.width, measured?.width ?? window.width) - insets.left - insets.right);
   const height = Math.max(0, Math.min(window.height, measured?.height ?? window.height) - insets.top - insets.bottom);
   const { sideBySide, stackedActions } = getStudioLayout(width, height, window.fontScale, false);
   const pickerOpen = pickerTarget !== null;
   const { dirty, choices, error: draftError } = useMemo(() => getStudioDraftPlan(opening, draft, validateProfile), [opening, draft]);
-  const previewId = getStudioPreviewTheme(choices, previewScheme);
+  const customPreviewId = profile === "light" ? "custom-light" : "custom";
+  const previewId = previewSource === "arctic" ? "arctic-blue" : previewSource === "custom" ? customPreviewId
+    : getStudioPreviewTheme(choices, previewScheme);
   const previewTheme = useMemo(() => resolveAppliedAppearancePalette(previewId, choices), [previewId, choices]);
   const palette = useMemo(() => resolveCustomProfile(choices, profile), [choices, profile]);
   const followSystem = choices.followSystem;
+  const editingAssignment = followSystem ? choices[themeChoiceKeys[profile]] : choices.manualTheme;
+  const replacing = confirmation === "copy" && willReplaceCustomLight(opening, draft);
 
   useEffect(() => {
     if (pickerOpen) return;
-    if (!confirming && !returnFocus.current) return;
+    if (!confirmation && !returnFocus.current) return;
     const frame = requestAnimationFrame(() => {
-      if (confirming) focusStudioNode(confirmationHeading.current);
+      if (confirmation) focusStudioNode(confirmationHeading.current);
       else {
         const target = returnFocus.current;
         returnFocus.current = null;
+        if (target === "preview") {
+          const focusPreview = () => focusStudioNode(previewHeading.current);
+          const inner = scrollContent.current;
+          if (inner && previewAnchor.current?.measureLayout) {
+            previewAnchor.current.measureLayout(inner, (_x, y) => {
+              scroll.current?.scrollTo({ y, animated: false });
+              focusPreview();
+            }, focusPreview);
+          } else focusPreview();
+          return;
+        }
         if (target !== "color") scroll.current?.scrollTo({ y: editorOffset.current, animated: false });
         const role = returnRole.current;
         returnRole.current = null;
         focusStudioNode(target === "color" && role ? roleNodes.current[role] ?? null : target === "close" ? closeButton.current
-          : target === "cancel" ? cancelButton.current : heading.current);
+          : target === "cancel" ? cancelButton.current : target === "copy" ? copyButton.current : heading.current);
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [confirming, pickerOpen]);
+  }, [confirmation, expanded, pickerOpen, previewSource]);
 
   function edit(update: (current: typeof draft) => typeof draft) {
     setDraft(update);
@@ -98,7 +118,22 @@ export default function AppearanceStudioDialog({ onClose }: { onClose: () => voi
       return;
     }
     returnFocus.current = target;
-    setConfirming(true);
+    setConfirmation("discard");
+  }
+
+  function requestCopy() {
+    returnFocus.current = "copy";
+    setConfirmation("copy");
+  }
+
+  function confirmCopy() {
+    edit(copyArcticBlueToCustomLight);
+    setProfile("light");
+    setExpanded(null);
+    setPreviewSource("custom");
+    setStatus("Arctic Blue colors copied into Custom Light.");
+    returnFocus.current = "preview";
+    setConfirmation(null);
   }
 
   function back() {
@@ -106,8 +141,8 @@ export default function AppearanceStudioDialog({ onClose }: { onClose: () => voi
       picker.current?.back();
       return;
     }
-    switch (studioBackAction(false, confirming, dirty)) {
-      case "keep-editing": setConfirming(false); break;
+    switch (studioBackAction(false, confirmation !== null, dirty)) {
+      case "keep-editing": setConfirmation(null); break;
       case "confirm-discard": requestClose("header"); break;
       case "close": onClose(); break;
     }
@@ -146,10 +181,19 @@ export default function AppearanceStudioDialog({ onClose }: { onClose: () => voi
                 return <View key={id} style={sideBySide && styles.themeColumn}>
                   <StudioCard label={THEME_NAMES[id] + " theme"} detail={THEME_DETAILS[id]} theme={theme}
                     palette={cardPalette} swatch={cardPalette.accent} checked={id === selected}
-                    onPress={() => edit(current => selectStudioTheme(current, group, id))} />
+                    onPress={() => {
+                      edit(current => selectStudioTheme(current, group, id));
+                      setPreviewSource("assigned");
+                      if (id === "arctic-blue") setPreviewScheme("light");
+                    }} />
                 </View>;
               })}
             </View>
+            {group !== "dark" && <StudioAction label="Preview Arctic Blue" theme={theme} onPress={() => {
+              returnFocus.current = "preview";
+              setExpanded(null);
+              setPreviewSource("arctic");
+            }} />}
             <StudioAction label={group === "fixed" ? "Restore opening theme" : `Reset ${themeGroupNames[group]}`}
               theme={theme} onPress={() => {
                 edit(current => resetStudioSelection(current, opening, group));
@@ -173,16 +217,28 @@ export default function AppearanceStudioDialog({ onClose }: { onClose: () => voi
         }]}>
         <StatusBar barStyle={theme.dark ? "light-content" : "dark-content"} />
         <View style={styles.window}>
-          <ScrollView ref={scroll} testID="studio-scroll" scrollEventThrottle={32}
-            onScroll={event => { if (!confirming && !pickerOpen) editorOffset.current = event.nativeEvent.contentOffset.y; }} style={[styles.window, { pointerEvents: pickerOpen ? "none" : "auto" }]} contentContainerStyle={styles.content}
+          <ScrollView ref={scroll} innerViewRef={scrollContent as React.RefObject<View>} testID="studio-scroll" scrollEventThrottle={32}
+            onScroll={event => { if (!confirmation && !pickerOpen) editorOffset.current = event.nativeEvent.contentOffset.y; }} style={[styles.window, { pointerEvents: pickerOpen ? "none" : "auto" }]} contentContainerStyle={styles.content}
             accessibilityElementsHidden={pickerOpen}
             importantForAccessibility={pickerOpen ? "no-hide-descendants" : "auto"}>
-            {confirming ? (
+            {confirmation === "copy" ? (
+              <View testID="studio-copy-confirmation" style={styles.group}>
+                <StudioHeading dialogTitle title="Copy Arctic Blue to Custom Light?" headingRef={confirmationHeading} theme={theme} />
+                <Text style={{ color: theme.textSecondary }}>{replacing
+                  ? "This replaces your saved or unsaved Custom Light colors with all five Arctic Blue colors when you apply."
+                  : "Copy all five Arctic Blue colors into Custom Light. You can edit them before applying."}</Text>
+                <View style={stackedActions ? styles.group : styles.row}>
+                  <StudioAction label="Cancel" theme={theme} fluid={!stackedActions} onPress={() => setConfirmation(null)} />
+                  <StudioAction label={replacing ? "Replace Custom Light" : "Copy colors"} theme={theme}
+                    fluid={!stackedActions} primary onPress={confirmCopy} />
+                </View>
+              </View>
+            ) : confirmation === "discard" ? (
               <View testID="studio-discard" style={styles.group}>
                 <StudioHeading dialogTitle title="Discard changes?" headingRef={confirmationHeading} theme={theme} />
                 <Text style={{ color: theme.textSecondary }}>Your preview changes won’t be saved.</Text>
                 <View style={stackedActions ? styles.group : styles.row}>
-                  <StudioAction label="Keep editing" theme={theme} fluid={!stackedActions} onPress={() => setConfirming(false)} />
+                  <StudioAction label="Keep editing" theme={theme} fluid={!stackedActions} onPress={() => setConfirmation(null)} />
                   <StudioAction label="Discard changes" theme={theme} fluid={!stackedActions} onPress={onClose} />
                 </View>
               </View>
@@ -217,21 +273,33 @@ export default function AppearanceStudioDialog({ onClose }: { onClose: () => voi
                       onResetPalette={() => edit(current => restoreStudioPalette(current, profile))}
                       roleRef={(role, node) => { roleNodes.current[role] = node; }} />
                   </View>
-                  <View style={[styles.group, sideBySide && styles.pane]}>
-                    <StudioHeading title="Preview" theme={theme} />
+                  <View ref={previewAnchor} testID="studio-preview-anchor" collapsable={false}
+                    style={[styles.group, sideBySide && styles.pane]}>
+                    <StudioHeading title={previewSource === "assigned" ? "Preview" : `Previewing ${THEME_NAMES[previewId]}`}
+                      headingRef={previewHeading} theme={theme} />
                     <View style={stackedActions && window.fontScale > 1.3 ? styles.group : styles.row}>
                       {(["light", "dark"] as const).map(scheme => (
                         <View key={scheme} style={styles.cardColumn}>
                           <StudioCard compact label={scheme === "light" ? "Preview Light" : "Preview Dark"} theme={theme}
-                            checked={scheme === previewScheme} onPress={() => setPreviewScheme(scheme)} />
+                            checked={previewSource === "assigned" && scheme === previewScheme} onPress={() => {
+                              setPreviewScheme(scheme);
+                              setPreviewSource("assigned");
+                            }} />
                         </View>
                       ))}
                     </View>
-                    {!followSystem && previewId !== choices.manualTheme &&
+                    <StudioAction label="Preview edited palette" theme={theme} onPress={() => setPreviewSource("custom")} />
+                    {!followSystem && previewSource !== "custom" && previewId !== choices.manualTheme &&
                       <Text style={[studioTextStyles.description, { color: theme.textSecondary }]}>
                         Fixed theme uses {THEME_NAMES[choices.manualTheme]}.
                       </Text>}
                     <AppearanceStudioPreview theme={previewTheme} themeId={previewId} editorTheme={theme} />
+                    {previewId === "arctic-blue" &&
+                      <StudioAction label="Customize a Copy" theme={theme} actionRef={copyButton} onPress={requestCopy} />}
+                    {previewSource === "custom" && editingAssignment !== customPreviewId &&
+                      <Text style={[studioTextStyles.description, { color: theme.textSecondary }]}>
+                        Select {THEME_NAMES[customPreviewId]} under {themeGroupNames[followSystem ? profile : "fixed"]} to use it.
+                      </Text>}
                   </View>
                 </View>
                 {(appearanceSaveBlock || saveError || draftError) &&

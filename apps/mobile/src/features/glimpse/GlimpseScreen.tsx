@@ -10,6 +10,7 @@ import { useNetworkStatus } from '../../context/NetworkContext';
 import { resolveMotionPolicy } from '../../services/motionPolicy';
 import { useResponsiveLayout } from '../../services/responsive';
 import { MobilePageHeader } from '../../components/MobilePageHeader';
+import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import { LibrarySortDialog } from '../library/LibrarySortDialog';
 import { MOBILE_LIBRARY_SORT_OPTIONS } from '../library/librarySort';
 import { glimpseDestination, type GlimpseReel } from './glimpseModel';
@@ -172,7 +173,7 @@ export default function GlimpseScreen() {
         onPress={() => leave({ pathname: '/settings', params: { section: 'glimpse', glimpseEntry: String(Date.now()) } })} style={styles.icon}>
         <Ionicons name="settings-outline" size={22} color={theme.accent} />
       </Pressable>} />;
-  const controls = <View><View style={[styles.tabs, { borderColor: theme.border }]}>
+  const controls = <View><View style={[styles.tabs, { borderColor: decorativePresentationBorder(theme) }]}>
         {(['discover', 'liked'] as const).map(value => <Pressable key={value} accessibilityRole="tab"
           accessibilityLabel={value === 'discover' ? 'Discover Glimpse' : 'Liked Glimpse'} accessibilityState={{ selected: tab === value }}
           onPress={() => { if (tab !== value) { cancelAdvance(); interaction.current = false; setScrolling(true); controlsOcclusion.current = false; setControlsBlocked(false); setTab(value); } }}

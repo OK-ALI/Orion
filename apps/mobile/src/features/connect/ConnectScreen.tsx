@@ -32,6 +32,7 @@ export default function ConnectScreen() {
     <View style={styles.container}>
       <LinearGradient colors={[theme.accentSoft, theme.background, theme.background, theme.elevated]} locations={[0, .35, .75, 1]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
       <MobilePageHeader
+        reserveFloatingTriggerInLandscape
         eyebrow="REMOTE"
         title="Orion Connect"
         subtitle="Control Orion Desktop from this device over your local network."
@@ -61,7 +62,7 @@ export default function ConnectScreen() {
               'Open Orion Connect on Desktop.',
               'Keep phone and computer on the same Wi-Fi.',
               'Enter the expiring code or scan the secure QR.',
-            ].map((label, index) => <View key={label} style={styles.stepCard}><View style={styles.stepNumber}><Text style={styles.stepNumberText}>{index + 1}</Text></View><Text style={styles.stepText}>{label}</Text></View>)}
+            ].map((label, index) => <View key={label} style={styles.instructionCard}><View style={styles.stepNumber}><Text style={styles.stepNumberText}>{index + 1}</Text></View><Text style={styles.stepText}>{label}</Text></View>)}
           </View>
           <View style={styles.pairingBtnGroup}>
             <Pressable style={styles.primaryConnectBtn} onPress={() => openPairing('pin')}><Ionicons name="keypad-outline" size={20} color={theme.onAccent} /><Text style={styles.primaryConnectBtnText}>Enter Pairing Code</Text></Pressable>
@@ -79,7 +80,15 @@ export default function ConnectScreen() {
           <View style={styles.disconnectModalBtnRow}><Pressable style={styles.cancelBtnModal} onPress={() => setShowDisconnectModal(false)}><Text style={styles.cancelBtnText}>Cancel</Text></Pressable><Pressable style={styles.disconnectConfirmBtn} onPress={handleDisconnect}><Text style={styles.disconnectConfirmText}>Disconnect</Text></Pressable></View>
         </View></View>
       </Modal>
-      <OrionDialog visible={Boolean(qrNotice)} title="QR code not recognized" message={qrNotice} icon="qr-code-outline" onDismiss={() => setQrNotice('')} actions={[{ label: 'OK', role: 'primary', onPress: () => setQrNotice('') }]} />
+      <OrionDialog
+        visible={Boolean(qrNotice)}
+        underlyingArcticBackdrop={controller.showPairingModal}
+        title="QR code not recognized"
+        message={qrNotice}
+        icon="qr-code-outline"
+        onDismiss={() => setQrNotice('')}
+        actions={[{ label: 'OK', role: 'primary', onPress: () => setQrNotice('') }]}
+      />
     </View>
   );
 }

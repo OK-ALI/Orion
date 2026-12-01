@@ -5,6 +5,7 @@ import { BlurView } from 'expo-blur';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOrionTheme } from '../context/ThemeContext';
+import { usesContrastSafePresentation } from '../features/appearance/appearanceStudioContrast';
 import { resolveMotionPolicy } from '../services/motionPolicy';
 import { useNetworkStatus } from '../context/NetworkContext';
 
@@ -19,8 +20,8 @@ export function GlobalSearchShortcut() {
   const network = useNetworkStatus();
   const insets = useSafeAreaInsets();
   const { theme, preferences, systemReducedMotion, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
-  const adaptive = effectiveAppearanceThemeId === 'custom-light'
-    || (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive');
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering);
   const motion = resolveMotionPolicy(preferences?.reducedMotion === true, systemReducedMotion);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;

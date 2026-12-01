@@ -32,7 +32,9 @@ test('P10.6-C2 gives Appearance explicit Theme and System appearance subgroups w
   assert.match(settings, /value=\{preferences\.followSystem\}/);
   assert.match(settings, /onValueChange=\{setFollowSystem\}/);
 
-  assert.match(settings, /\(Object\.keys\(ORION_MOBILE_THEMES\) as OrionThemeId\[\]\)\.map/);
+  assert.match(settings, />Light themes<\/Text>[\s\S]*STUDIO_THEME_CHOICES\.light\.map\(renderQuickTheme\)/);
+  assert.match(settings, />Dark themes<\/Text>[\s\S]*STUDIO_THEME_CHOICES\.dark\.map\(renderQuickTheme\)/);
+  assert.ok(settings.indexOf('STUDIO_THEME_CHOICES.light.map') < settings.indexOf('STUDIO_THEME_CHOICES.dark.map'));
   assert.match(settings, /onPress=\{\(\) => setTheme\(id\)\}/);
   assert.match(settings, /preferences\.theme === "custom"/);
   assert.match(settings, /onEndEditing=\{\(event\) => setCustomAccent/);

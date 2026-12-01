@@ -6,6 +6,7 @@ import { createPortableProfileV3 } from '@orion/shared/types';
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { useOrionAccount } from '../../context/AccountContext';
 import { useOrionTheme } from '../../context/ThemeContext';
+import { usesContrastSafePresentation } from '../appearance/appearanceStudioContrast';
 import {
   authorizeGoogleDriveAppData,
   checkGoogleDriveAppDataAuthorization,
@@ -65,8 +66,8 @@ function initialFor(name: string): string {
 export function AccountSettingsContent() {
   const { theme, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
   const [disconnectFocused, setDisconnectFocused] = useState(false);
-  const adaptive = effectiveAppearanceThemeId === 'custom-light' ||
-    (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive');
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering);
   const {
     state,
     googleConfigured,

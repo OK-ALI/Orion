@@ -60,3 +60,43 @@ test('P10.6-B4 remains presentation/filter-state only and preserves prior Phase 
   assert.match(activity, /onManageAssets\(episode\.assetIds\)/);
   assert.doesNotMatch(`${screen}\n${activity}`, /#[0-9a-fA-F]{6}/);
 });
+
+const { landscapeFixture, modes, findAll, flatten, label } = require('./phoneLandscapeNavigation.test.cjs');
+
+test('Download Settings shares one route action across portrait, tablet and phone landscape', () => {
+  for (const env of modes) for (const empty of [true, false]) {
+    const f = landscapeFixture({ ...env, empty, reduced: true });
+    f.hook.start(f.load('app/(tabs)/downloads.tsx').default, {});
+    const header = findAll(f.hook.result).find(item => item.type === 'PageHeader');
+    const action = header.props.trailing ?? label(f.hook.result, 'Open download settings');
+    assert.equal(action.props.accessibilityLabel,'Open download settings');
+    assert.equal(findAll(f.hook.result).filter(item => item.props.accessibilityLabel === 'Open download settings').length,
+      env.handsetLandscape ? 0 : 1);
+    assert.equal(Boolean(header.props.trailing),env.handsetLandscape);
+    assert.equal(flatten(action.props.style({ pressed: false })).width,env.handsetLandscape ? 48 : 38);
+    action.props.onPress();
+    assert.deepEqual(f.routes,[{ pathname: '/(tabs)/settings', params: { section: 'downloads' } }]);
+    f.hook.dispose();
+  }
+});
+
+test('Full Download Settings and global Search targets are separated at compact heights and asymmetric insets', () => {
+  for (const env of modes.filter(mode => mode.handsetLandscape)) {
+    const f = landscapeFixture({ ...env, reduced: true });
+    f.hook.start(f.load('app/(tabs)/downloads.tsx').default, {});
+    const headerProps = findAll(f.hook.result).find(item => item.type === 'PageHeader').props;
+    const header = f.load('src/components/MobilePageHeader.tsx').MobilePageHeader(headerProps);
+    const size = flatten(headerProps.trailing.props.style({ pressed: false })).height;
+    const gearBottom = flatten(header.props.style).paddingTop + size;
+    const shortcut = landscapeFixture({ ...env, reduced: true });
+    shortcut.hook.start(shortcut.load('src/components/GlobalSearchShortcut.tsx').GlobalSearchShortcut, {});
+    const search = label(shortcut.hook.result,'Search Orion');
+    const searchTop = env.height - flatten(shortcut.hook.result.props.style).bottom
+      - flatten(search.props.style({ pressed: false })).height - search.props.hitSlop;
+    assert.ok(gearBottom < searchTop, env.name);
+    search.props.onPress();
+    assert.equal(shortcut.routes[0].pathname,'/discover');
+    shortcut.hook.dispose();
+    f.hook.dispose();
+  }
+});

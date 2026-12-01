@@ -14,6 +14,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArcticModalScrim, usesInheritedArcticModalStatusBar } from '../../components/ArcticModalStatusBar';
+import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { resolveMotionPolicy } from '../../services/motionPolicy';
 import {
@@ -91,7 +93,7 @@ function HomeLayoutRow({
         styles.railRow,
         {
           backgroundColor: dragging ? theme.accentSoft : theme.surface,
-          borderColor: dragging ? theme.accent : theme.border,
+          borderColor: dragging ? theme.accent : decorativePresentationBorder(theme),
           transform: [{ translateY: dragY }],
           zIndex: dragging ? 5 : 0,
         },
@@ -140,6 +142,7 @@ export function HomeLayoutSettingsContent() {
   const insets = useSafeAreaInsets();
   const layout = useHomeLayoutPreferences();
   const [open, setOpen] = React.useState(false);
+  const inheritedStatusBar = usesInheritedArcticModalStatusBar(theme.id);
   const visibleCount = layout.order.filter((id) => !layout.hidden.includes(id)).length;
 
   const handleMove = React.useCallback((id: HomeRailId, targetIndex: number) => {
@@ -155,7 +158,7 @@ export function HomeLayoutSettingsContent() {
         onPress={() => setOpen(true)}
         style={({ pressed }) => [
           styles.entryRow,
-          { borderColor: theme.border, backgroundColor: theme.elevated },
+          { borderColor: pressed ? theme.border : decorativePresentationBorder(theme), backgroundColor: theme.elevated },
           pressed && { backgroundColor: theme.surfaceHover },
         ]}
       >
@@ -173,15 +176,16 @@ export function HomeLayoutSettingsContent() {
       <Modal
         visible={open}
         transparent
-        animationType={motion.reduceMotion ? 'fade' : 'slide'}
+        animationType={inheritedStatusBar ? 'none' : motion.reduceMotion ? 'fade' : 'slide'}
         statusBarTranslucent
         onRequestClose={() => setOpen(false)}
       >
         <View style={styles.modalRoot} accessibilityViewIsModal>
+          {inheritedStatusBar && <ArcticModalScrim />}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Close Home Layout"
-            style={styles.backdrop}
+            style={inheritedStatusBar ? StyleSheet.absoluteFill : styles.backdrop}
             onPress={() => setOpen(false)}
           />
           <View
@@ -189,7 +193,7 @@ export function HomeLayoutSettingsContent() {
               styles.sheet,
               {
                 backgroundColor: theme.elevated,
-                borderColor: theme.border,
+                borderColor: decorativePresentationBorder(theme),
                 paddingBottom: Math.max(spacing[5], insets.bottom + spacing[3]),
               },
             ]}
@@ -210,7 +214,7 @@ export function HomeLayoutSettingsContent() {
               </Pressable>
             </View>
 
-            <View style={[styles.heroNote, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={[styles.heroNote, { backgroundColor: theme.surface, borderColor: decorativePresentationBorder(theme) }]}>
               <Ionicons name="sparkles-outline" size={18} color={theme.accent} />
               <Text style={[styles.heroNoteText, { color: theme.textSecondary }]}>The featured banner always stays at the top of Home.</Text>
             </View>

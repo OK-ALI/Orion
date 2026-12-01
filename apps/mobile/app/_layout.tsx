@@ -1,6 +1,7 @@
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { ReleaseWelcomeBoundary } from '../src/features/releaseWelcome/ReleaseWelcomeBoundary';
 import { FeedbackDiagnosticsBridge } from '../src/features/feedback/FeedbackDiagnosticsBridge';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { View, StyleSheet, Platform } from 'react-native';
 import { initTmdbClient, initAnilistClient } from '@orion/shared/api';
@@ -11,7 +12,7 @@ import { SpaceGrotesk_400Regular, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold
 import { Outfit_400Regular, Outfit_600SemiBold, Outfit_700Bold, Outfit_900Black } from '@expo-google-fonts/outfit';
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useRef, useState } from 'react';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LibraryProvider } from '../src/context/LibraryContext';
 import { ThemeProvider, useOrionTheme } from '../src/context/ThemeContext';
 import { resolveMotionPolicy } from '../src/services/motionPolicy';
@@ -91,8 +92,15 @@ export default function RootLayout() {
   );
 }
 
+const ARTWORK_STATUS_INSET_STOP = 0.62;
+
 function ThemedApplication() {
-  const { theme, preferences, systemReducedMotion } = useOrionTheme();
+  const { theme, preferences, systemReducedMotion, effectiveAppearanceThemeId } = useOrionTheme();
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+  const artworkRoute = pathname === '/' || pathname === '/index' || /^\/(media|person)\//.test(pathname);
+  const arcticArtworkStatusBar = Platform.OS === 'android' && effectiveAppearanceThemeId === 'arctic-blue'
+    && insets.top > 0 && artworkRoute;
   const motion = resolveMotionPolicy(preferences.reducedMotion, systemReducedMotion);
   const storageHealth = getMobileStorageHealth();
   const libraryProfile = useOrionLibraryProfile();
@@ -147,6 +155,18 @@ function ThemedApplication() {
                 <GlobalSearchShortcut />
                 <MobileUpdateAnnouncementBanner />
                 <OfflineBanner />
+                {!showStartup && arcticArtworkStatusBar && (
+                  <>
+                    <StatusBar style="light" />
+                    <LinearGradient
+                      pointerEvents="none"
+                      accessible={false}
+                      colors={['rgba(0,0,0,0.66)', 'rgba(0,0,0,0.60)', 'rgba(0,0,0,0)']}
+                      locations={[0, ARTWORK_STATUS_INSET_STOP, 1]}
+                      style={[styles.artworkStatusEdge, { height: insets.top / ARTWORK_STATUS_INSET_STOP }]}
+                    />
+                  </>
+                )}
                 </ReleaseWelcomeBoundary>
               </View>
               </GestureHandlerRootView>
@@ -174,6 +194,7 @@ function ThemedApplication() {
 }
 
 const styles = StyleSheet.create({
+  artworkStatusEdge: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1100 },
   application: {
     flex: 1,
   },

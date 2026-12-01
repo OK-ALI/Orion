@@ -73,7 +73,7 @@ for(const [orion,system] of [[false,false],[true,false],[false,true],[true,true]
   const h=hookHarness(),calls=[],a=animatedMock();let policy={theme,preferences:{reducedMotion:orion},systemReducedMotion:system};
   const noop=()=>{};
   const load=loader({react:h.react,'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':a.rn,'@expo/vector-icons':{Ionicons:'Icon'},
-    'expo-router':{useLocalSearchParams:()=>({})},'../../src/context/ThemeContext':{ORION_MOBILE_THEMES:[],useOrionTheme:()=>({...policy,setTheme:noop,setReducedMotion:noop,setFollowSystem:noop,setCustomAccent:noop})},
+    'expo-router':{useLocalSearchParams:()=>({})},'../../src/context/ThemeContext':{resolveAppliedAppearancePalette:()=>theme,useOrionTheme:()=>({...policy,setTheme:noop,setReducedMotion:noop,setFollowSystem:noop,setCustomAccent:noop})},
     '../../src/context/PerformanceContext':{usePerformanceProfile:()=>({selection:'balanced',resolvedProfile:'balanced',setSelection:noop})},
     '../../src/services/responsive':{useResponsiveLayout:()=>({isTablet:false})},'../../src/components/MobilePageHeader':{MobilePageHeader:'Header'},
     '../../src/features/settings/settingsSectionOrderPreferences':{useSettingsSectionOrderPreferences:()=>({order:['account','appearance','accessibility'],save:noop})},

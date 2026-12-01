@@ -9,6 +9,7 @@ import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { usePathname } from 'expo-router';
 import { useLibraryVisual } from '../context/LibraryContext';
 import { useOrionTheme } from '../context/ThemeContext';
+import { usesContrastSafePresentation } from '../features/appearance/appearanceStudioContrast';
 import { resolveMotionPolicy } from '../services/motionPolicy';
 
 interface HeroBillboardProps {
@@ -20,6 +21,7 @@ interface HeroBillboardProps {
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const AUTO_ROTATE_INTERVAL = 6000;
+const ARCTIC_ARTWORK_TINT = 'rgba(0,0,0,0.62)';
 
 function HeroSlide({ item, onPlay, onInfo, onPress, width }: {
   item: TmdbMediaItem;
@@ -30,10 +32,21 @@ function HeroSlide({ item, onPlay, onInfo, onPress, width }: {
 }) {
   const { isSaved, toggleSave } = useLibraryVisual();
   const { theme, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
-  const adaptive = effectiveAppearanceThemeId === 'custom-light'
-    || (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive');
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering);
+  const arctic = theme.id === 'arctic-blue';
   const mediaForeground = adaptive ? '#FFFFFF' : theme.onAccent;
   const mediaGlass = adaptive ? 'rgba(0,0,0,0.80)' : theme.mediaScrim;
+  const SecondarySurface = arctic ? View : BlurView;
+  const secondarySurfaceProps = arctic ? {} : { intensity: 80, tint: 'dark' as const };
+  const [focusedAction, setFocusedAction] = useState<'list' | 'info' | null>(null);
+  const secondaryButtonStyle = ({ pressed }: { pressed: boolean }) => [
+    styles.infoButton,
+    arctic && { backgroundColor: theme.surface },
+    pressed && pressedStyle,
+    pressed && arctic && styles.arcticSecondaryPressed,
+  ];
+  const secondaryForeground = arctic ? theme.text : mediaForeground;
   const pressedStyle = adaptive ? [styles.pressed, styles.adaptivePressed] : styles.pressed;
   const isMovie = item.media_type === 'movie' || !item.name;
   const title = isMovie ? item.title : item.name;
@@ -56,29 +69,39 @@ function HeroSlide({ item, onPlay, onInfo, onPress, width }: {
           
           {/* Left-to-Right vignette */}
           <LinearGradient
-            colors={['rgba(0,0,0,0.52)', 'rgba(0,0,0,0.18)', 'transparent']}
+            colors={arctic
+              ? ['rgba(0,0,0,0.18)', 'rgba(0,0,0,0.07)', 'transparent']
+              : ['rgba(0,0,0,0.52)', 'rgba(0,0,0,0.18)', 'transparent']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={StyleSheet.absoluteFill}
           />
 
           {/* Bottom Blur Strip */}
-          <BlurView intensity={18} tint="dark" style={styles.bottomBlurEdge} />
+          {!arctic && <BlurView intensity={18} tint="dark" style={styles.bottomBlurEdge} />}
 
           {/* Bottom-to-Top heavy fade */}
           <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.12)', 'rgba(0,0,0,0.48)', theme.background]}
+            colors={arctic
+              ? ['transparent', 'transparent', `${theme.background}30`, theme.background]
+              : ['transparent', 'rgba(0,0,0,0.12)', 'rgba(0,0,0,0.48)', theme.background]}
             locations={[0, 0.42, 0.78, 1]}
             style={styles.bottomGradient}
           />
 
           <View style={styles.content}>
-            {adaptive && <View pointerEvents="none" style={styles.adaptiveScrim} />}
+            {arctic ? (
+              <View pointerEvents="none" style={styles.artworkContrast}>
+                <LinearGradient colors={['rgba(0,0,0,0)', ARCTIC_ARTWORK_TINT]} style={styles.artworkFadeIn} />
+                <View style={styles.artworkTint} />
+                <LinearGradient colors={[ARCTIC_ARTWORK_TINT, 'rgba(0,0,0,0)']} style={styles.artworkFadeOut} />
+              </View>
+            ) : adaptive && <View pointerEvents="none" style={styles.adaptiveScrim} />}
             <Text style={[styles.tag, { color: adaptive ? mediaForeground : theme.accent }]}>
               SPOTLIGHT · {isMovie ? 'MOVIE' : 'SERIES'}
             </Text>
             
-            <Text style={[styles.title, { color: mediaForeground }]} numberOfLines={1}>
+            <Text style={[styles.title, { color: mediaForeground }]} numberOfLines={arctic ? 2 : 1}>
               {title}
             </Text>
             
@@ -94,31 +117,49 @@ function HeroSlide({ item, onPlay, onInfo, onPress, width }: {
               </Text>
             </View>
 
-            <Text style={[styles.overview, { color: mediaForeground }]} numberOfLines={2}>
+            <Text style={[styles.overview, arctic && styles.arcticOverview, { color: mediaForeground }]} numberOfLines={2}>
               {item.overview}
             </Text>
 
-            <View style={styles.buttonRow}>
+            <View style={[styles.buttonRow, arctic && styles.arcticButtonRow]}>
               <Pressable onPress={onPlay} style={({ pressed }) => [styles.playWrapper, pressed && pressedStyle]}>
                 <View style={[styles.playButtonGlow, { backgroundColor: theme.accent }]} />
-                <View style={[styles.playButton, { backgroundColor: theme.accent }]}>
+                <View style={[styles.playButton, arctic && styles.arcticPlayBoundary, { backgroundColor: theme.accent }]}>
                   <Ionicons name="play" size={15} color={theme.onAccent} />
                   <Text style={[styles.playText, { color: theme.onAccent }]}>Play</Text>
                 </View>
               </Pressable>
               
-              <Pressable style={({ pressed }) => [styles.infoButton, pressed && pressedStyle]} onPress={(e) => { e.stopPropagation(); toggleSave(item); }}>
-                <BlurView intensity={80} tint="dark" style={[styles.blurButton, { backgroundColor: mediaGlass }]}>
-                  <Ionicons name={saved ? "checkmark" : "add"} size={18} color={mediaForeground} />
-                  <Text style={[styles.infoText, { color: mediaForeground }]}>{saved ? "In My List" : "My List"}</Text>
-                </BlurView>
+              <Pressable
+                accessibilityRole={arctic ? 'button' : undefined}
+                style={secondaryButtonStyle}
+                onFocus={arctic ? () => setFocusedAction('list') : undefined}
+                onBlur={arctic ? () => setFocusedAction(current => current === 'list' ? null : current) : undefined}
+                onPress={(e) => { e.stopPropagation(); toggleSave(item); }}
+              >
+                <SecondarySurface {...secondarySurfaceProps} style={[styles.blurButton, !arctic && { backgroundColor: mediaGlass }]}>
+                  <Ionicons name={saved ? "checkmark" : "add"} size={18} color={secondaryForeground} />
+                  <Text style={[styles.infoText, { color: secondaryForeground }]}>{saved ? "In My List" : "My List"}</Text>
+                </SecondarySurface>
+                {arctic && focusedAction === 'list' && (
+                  <View pointerEvents="none" accessible={false} style={[styles.secondaryFocus, { borderColor: theme.accent }]} />
+                )}
               </Pressable>
-              
-              <Pressable style={({ pressed }) => [styles.infoButton, pressed && pressedStyle]} onPress={(e) => { e.stopPropagation(); onInfo?.(); }}>
-                <BlurView intensity={80} tint="dark" style={[styles.blurButton, { backgroundColor: mediaGlass }]}>
-                  <Ionicons name="information-circle-outline" size={18} color={mediaForeground} />
-                  <Text style={[styles.infoText, { color: mediaForeground }]}>More Info</Text>
-                </BlurView>
+
+              <Pressable
+                accessibilityRole={arctic ? 'button' : undefined}
+                style={secondaryButtonStyle}
+                onFocus={arctic ? () => setFocusedAction('info') : undefined}
+                onBlur={arctic ? () => setFocusedAction(current => current === 'info' ? null : current) : undefined}
+                onPress={(e) => { e.stopPropagation(); onInfo?.(); }}
+              >
+                <SecondarySurface {...secondarySurfaceProps} style={[styles.blurButton, !arctic && { backgroundColor: mediaGlass }]}>
+                  <Ionicons name="information-circle-outline" size={18} color={secondaryForeground} />
+                  <Text style={[styles.infoText, { color: secondaryForeground }]}>More Info</Text>
+                </SecondarySurface>
+                {arctic && focusedAction === 'info' && (
+                  <View pointerEvents="none" accessible={false} style={[styles.secondaryFocus, { borderColor: theme.accent }]} />
+                )}
               </Pressable>
             </View>
           </View>
@@ -134,9 +175,10 @@ export function HeroBillboard({ items, onPlay, onInfo, onPress }: HeroBillboardP
   const pathname = usePathname();
   const [appState, setAppState] = useState(AppState.currentState);
   const heroActive = (pathname === '/' || pathname === '/index') && appState === 'active';
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight, fontScale = 1 } = useWindowDimensions();
   const isPhoneLandscape = windowWidth > windowHeight && Math.min(windowWidth, windowHeight) < 600;
-  const heroHeight = isPhoneLandscape ? Math.max(240, Math.min(300, windowHeight - 24)) : 380;
+  const baseHeight = isPhoneLandscape ? Math.max(240, Math.min(300, windowHeight - 24)) : 380;
+  const heroHeight = theme.id === 'arctic-blue' ? baseHeight + Math.max(0, fontScale - 1) * 185 : baseHeight;
   const spotlightItems = useMemo(() => items.slice(0, 5), [items]);
   const baseCount = spotlightItems.length;
 
@@ -295,6 +337,13 @@ const styles = StyleSheet.create({
     right: 18,
     zIndex: 10,
   },
+  artworkContrast: { ...StyleSheet.absoluteFill, left: -18, right: -18 },
+  artworkFadeIn: { position: 'absolute', left: 0, right: 0, top: -52, height: 52 },
+  artworkTint: { ...StyleSheet.absoluteFill, backgroundColor: ARCTIC_ARTWORK_TINT },
+  artworkFadeOut: { position: 'absolute', left: 0, right: 0, bottom: -24, height: 24 },
+  arcticOverview: { maxHeight: undefined, opacity: 0.9 },
+  arcticButtonRow: { flexWrap: 'wrap' },
+  arcticPlayBoundary: { borderWidth: 1, borderColor: '#D1D5DB' },
   adaptiveScrim: {
     position: 'absolute',
     top: -8,
@@ -381,6 +430,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     overflow: 'hidden',
   },
+  arcticSecondaryPressed: { backgroundColor: '#DDE6F1' },
+  secondaryFocus: { ...StyleSheet.absoluteFill, borderRadius: 8, borderWidth: 2 },
   blurButton: {
     flexDirection: 'row',
     alignItems: 'center',

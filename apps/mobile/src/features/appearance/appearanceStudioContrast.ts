@@ -1,4 +1,22 @@
 import type { MobileThemeTokens } from "../../context/ThemeContext";
+import type { MobileAppearanceThemeId, ThemePreferencesV3 } from "./appearancePreferences";
+
+export function usesContrastSafePresentation(
+  renderedTheme: MobileThemeTokens["id"],
+  selection: MobileAppearanceThemeId | undefined,
+  darkRendering: ThemePreferencesV3["custom"]["dark"]["rendering"] | undefined,
+): boolean {
+  return renderedTheme === "arctic-blue" || selection === "custom-light"
+    || (selection === "custom" && darkRendering === "adaptive");
+}
+
+export function arcticStatusBarBacking(
+  theme: MobileThemeTokens, selection: MobileAppearanceThemeId | undefined, androidTopInset: number,
+) {
+  return selection === "arctic-blue" && androidTopInset > 0
+    ? { height: androidTopInset, backgroundColor: theme.background }
+    : undefined;
+}
 
 function rgb(hex: string): number[] {
   return [1, 3, 5].map(start => Number.parseInt(hex.slice(start, start + 2), 16));
@@ -47,4 +65,9 @@ export function getStudioAccentNotice(theme: MobileThemeTokens): string | null {
     return "This accent uses dark button text. Check its readability on artwork and other screens.";
   }
   return null;
+}
+
+// Use only for boundaries whose contrast is decorative. Controls still use theme.border.
+export function decorativePresentationBorder(theme: Pick<MobileThemeTokens, "id" | "border">): string {
+  return theme.id === "arctic-blue" ? "rgba(33,38,48,0.14)" : theme.border;
 }

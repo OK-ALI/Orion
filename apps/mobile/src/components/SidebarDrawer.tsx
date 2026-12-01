@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { accent, fontFamilies, fontSizes, radii, spacing, text } from '@orion/shared/tokens';
 import { useOrionTheme } from '../context/ThemeContext';
+import { usesContrastSafePresentation } from '../features/appearance/appearanceStudioContrast';
 import { useNetworkStatus } from '../context/NetworkContext';
 import { getMobileConnectionPresentation } from './mobileConnectionPresentationPolicy';
 import { useOrionAccount } from '../context/AccountContext';
@@ -61,8 +62,8 @@ export function SidebarDrawer({ visible, onClose, persistent = false }: SidebarD
   const pathname = usePathname();
   const { theme, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
   const [focusedRoute, setFocusedRoute] = useState<string | null>(null);
-  const adaptive = effectiveAppearanceThemeId === 'custom-light' ||
-    (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive');
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering);
   const { state: accountState } = useOrionAccount();
 
   const accountProfile = accountState.profile;

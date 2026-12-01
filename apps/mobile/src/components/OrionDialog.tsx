@@ -3,7 +3,8 @@ import { AccessibilityInfo, Modal, Pressable, ScrollView, StyleSheet, Text, useW
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ORION_MOBILE_THEMES, useOrionTheme } from '../context/ThemeContext';
-import { studioReadableForeground } from '../features/appearance/appearanceStudioContrast';
+import { ArcticModalScrim, usesInheritedArcticModalStatusBar } from './ArcticModalStatusBar';
+import { decorativePresentationBorder, studioReadableForeground, usesContrastSafePresentation } from '../features/appearance/appearanceStudioContrast';
 
 export type OrionDialogActionRole = 'primary' | 'secondary' | 'cancel' | 'destructive';
 
@@ -22,14 +23,18 @@ interface OrionDialogProps {
   icon?: keyof typeof Ionicons.glyphMap;
   actions: OrionDialogAction[];
   onDismiss: () => void;
+  // The caller owns another visible Arctic Modal with the shared scrim.
+  underlyingArcticBackdrop?: boolean;
 }
 
-export function OrionDialog({ visible, title, message, icon = 'alert-circle-outline', actions, onDismiss }: OrionDialogProps) {
+export function OrionDialog({ visible, title, message, icon = 'alert-circle-outline', actions, onDismiss, underlyingArcticBackdrop = false }: OrionDialogProps) {
   const { theme, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
   // Player descendants can carry the app's selection alongside their historical presentation tokens.
-  const adaptive = (effectiveAppearanceThemeId === 'custom-light'
-    || (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive'))
-    && theme !== ORION_MOBILE_THEMES[theme.id];
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering)
+    && (theme.id === 'arctic-blue' || theme !== ORION_MOBILE_THEMES[theme.id]);
+  const inheritedStatusBar = usesInheritedArcticModalStatusBar(theme.id);
+  const scrim = 'rgba(0,0,0,0.62)';
   const [focusedAction, setFocusedAction] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -46,10 +51,12 @@ export function OrionDialog({ visible, title, message, icon = 'alert-circle-outl
   }, [visible]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onDismiss}>
-      <View style={[styles.overlay, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
+    <Modal visible={visible} transparent animationType={inheritedStatusBar ? 'none' : 'fade'} statusBarTranslucent onRequestClose={onDismiss}>
+      <View style={[styles.overlay, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16,
+        backgroundColor: inheritedStatusBar ? 'transparent' : scrim }]}>
+        {inheritedStatusBar && !underlyingArcticBackdrop && <ArcticModalScrim />}
         <Pressable accessibilityLabel="Close dialog" style={StyleSheet.absoluteFill} onPress={onDismiss} />
-        <View accessibilityViewIsModal style={[styles.dialog, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
+        <View accessibilityViewIsModal style={[styles.dialog, { backgroundColor: theme.elevated, borderColor: decorativePresentationBorder(theme) }]}>
           <View style={[styles.icon, { backgroundColor: theme.accentSoft }]}>
             <Ionicons name={icon} size={24} color={theme.accent} />
           </View>
@@ -80,7 +87,7 @@ export function OrionDialog({ visible, title, message, icon = 'alert-circle-outl
                   style={({ pressed }) => [
                     styles.action,
                     stacked && styles.actionStacked,
-                    { backgroundColor, borderColor: filled ? backgroundColor : theme.border },
+                    { backgroundColor, borderColor: filled ? backgroundColor : action.disabled || pressed ? theme.border : decorativePresentationBorder(theme) },
                     action.disabled && styles.disabled,
                     pressed && styles.pressed,
                     adaptive && pressed && styles.adaptivePressed,
@@ -99,7 +106,7 @@ export function OrionDialog({ visible, title, message, icon = 'alert-circle-outl
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.62)', justifyContent: 'center', paddingHorizontal: 18 },
+  overlay: { flex: 1, justifyContent: 'center', paddingHorizontal: 18 },
   dialog: { width: '100%', maxWidth: 520, maxHeight: '86%', alignSelf: 'center', borderWidth: 1, borderRadius: 24, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 16 }, shadowOpacity: 0.38, shadowRadius: 28, elevation: 18 },
   icon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 15 },
   scroll: { flexGrow: 0, flexShrink: 1, minHeight: 0 },

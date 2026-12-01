@@ -5,6 +5,7 @@ import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { imgUrl } from '@orion/shared/api';
 import type { MobileDownloadAssetV1, MobileDownloadJobV1, OfflineMediaEntryV1 } from '@orion/shared/types';
 import { useOrionTheme } from '../../context/ThemeContext';
+import { decorativePresentationBorder, usesContrastSafePresentation } from '../appearance/appearanceStudioContrast';
 import { createMobileDownloadProgressSnapshotV1 } from './contracts';
 import { downloadElapsedSecondsV1 } from './downloadTelemetry';
 import { formatBytes, formatDurationSeconds, mediaPrimaryTitle, mediaSecondaryTitle } from './downloadPresentationFormat';
@@ -340,8 +341,8 @@ function seasonDisplayTitle(season: number | null): string {
 
 export function DownloadActivityList({ jobs, assets, offlineEntries, active = true, onManageAssets, onPlayInOrion, onPlayLocally, onRefreshAndResume }: DownloadActivityListProps) {
   const { theme, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
-  const adaptive = effectiveAppearanceThemeId === 'custom-light'
-    || (effectiveAppearanceThemeId === 'custom' && advancedAppearanceChoices?.custom.dark.rendering === 'adaptive');
+  const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
+    advancedAppearanceChoices?.custom.dark.rendering);
   const [busyJob, setBusyJob] = useState<string | null>(null);
   const [actionError, setActionError] = useState<{ jobId: string; message: string } | null>(null);
   const [tab, setTab] = useState<DownloadTab>('all');
@@ -453,7 +454,7 @@ export function DownloadActivityList({ jobs, assets, offlineEntries, active = tr
               onPress={() => selectTab(item.id)}
               style={({ pressed }) => [
                 styles.tab,
-                { backgroundColor: selected ? theme.accentSoft : pressed ? theme.surfaceHover : theme.elevated, borderColor: selected ? theme.accent : theme.border },
+                { backgroundColor: selected ? theme.accentSoft : pressed ? theme.surfaceHover : theme.elevated, borderColor: selected ? theme.accent : pressed ? theme.border : decorativePresentationBorder(theme) },
               ]}
             >
               <Text numberOfLines={1} style={[styles.tabText, { color: selected ? theme.accent : theme.textSecondary }]}>{item.label}</Text>
@@ -569,9 +570,9 @@ export function DownloadActivityList({ jobs, assets, offlineEntries, active = tr
                   : progress.statusLabel;
 
         return (
-          <View key={job.jobId} style={[styles.downloadItem, { borderBottomColor: theme.border }]}>
+          <View key={job.jobId} style={[styles.downloadItem, { borderBottomColor: decorativePresentationBorder(theme) }]}>
             <View style={styles.mediaRow}>
-              <View style={[styles.posterShell, { backgroundColor: theme.surfaceHover, borderColor: theme.border }]}>
+              <View style={[styles.posterShell, { backgroundColor: theme.surfaceHover, borderColor: decorativePresentationBorder(theme) }]}>
                 {poster ? <Image accessible={false} source={{ uri: poster }} style={styles.poster} /> : <Ionicons name={job.media.mediaType === 'movie' ? 'film-outline' : 'tv-outline'} size={24} color={theme.textMuted} />}
               </View>
               <View style={styles.copy}>
@@ -600,9 +601,9 @@ export function DownloadActivityList({ jobs, assets, offlineEntries, active = tr
         const missing = asset.availability === 'missing';
         const poster = imgUrl(asset.media.posterPath ?? null, 'w342');
         return (
-          <View key={asset.assetId} style={[styles.downloadItem, styles.attentionItem, { borderBottomColor: theme.border, borderLeftColor: theme.warning }]}>
+          <View key={asset.assetId} style={[styles.downloadItem, styles.attentionItem, { borderBottomColor: decorativePresentationBorder(theme), borderLeftColor: theme.warning }]}>
             <View style={styles.mediaRow}>
-              <View style={[styles.posterShell, { backgroundColor: theme.surfaceHover, borderColor: theme.border }]}>
+              <View style={[styles.posterShell, { backgroundColor: theme.surfaceHover, borderColor: decorativePresentationBorder(theme) }]}>
                 {poster ? <Image accessible={false} source={{ uri: poster }} style={styles.poster} /> : <Ionicons name={asset.media.mediaType === 'movie' ? 'film-outline' : 'tv-outline'} size={24} color={theme.textMuted} />}
               </View>
               <View style={styles.copy}>
@@ -631,7 +632,7 @@ export function DownloadActivityList({ jobs, assets, offlineEntries, active = tr
         const seasonGroups = episodic ? buildCompletedSeasonGroups(group.entries, assetById) : [];
         const seasonCount = seasonGroups.length;
         return (
-          <View key={group.groupKey} style={[styles.downloadItem, { borderBottomColor: theme.border }]}>
+          <View key={group.groupKey} style={[styles.downloadItem, { borderBottomColor: decorativePresentationBorder(theme) }]}>
             <Pressable
               accessibilityRole={episodic ? 'button' : undefined}
               accessibilityLabel={episodic ? `${mediaPrimaryTitle(entry.media)}, ${group.entries.length} downloaded episode${group.entries.length === 1 ? '' : 's'}` : undefined}
@@ -639,7 +640,7 @@ export function DownloadActivityList({ jobs, assets, offlineEntries, active = tr
               onPress={episodic ? () => toggleGroup(group.groupKey) : undefined}
               style={({ pressed }) => [styles.mediaRow, episodic && pressed && { opacity: 0.82 }]}
             >
-              <View style={[styles.posterShell, { backgroundColor: theme.surfaceHover, borderColor: theme.border }]}>
+              <View style={[styles.posterShell, { backgroundColor: theme.surfaceHover, borderColor: decorativePresentationBorder(theme) }]}>
                 {poster ? <Image accessible={false} source={{ uri: poster }} style={styles.poster} /> : <Ionicons name={entry.media.libraryKind === 'movie' ? 'film-outline' : 'tv-outline'} size={24} color={theme.textMuted} />}
               </View>
               <View style={styles.copy}>
@@ -656,7 +657,7 @@ export function DownloadActivityList({ jobs, assets, offlineEntries, active = tr
             </Pressable>
 
             {episodic && expanded ? (
-              <View style={[styles.episodeList, { borderTopColor: theme.border }]}>
+              <View style={[styles.episodeList, { borderTopColor: decorativePresentationBorder(theme) }]}>
                 {seasonGroups.map((seasonGroup) => {
                   const seasonSize = formatBytes(seasonGroup.sizeBytes);
                   return (
