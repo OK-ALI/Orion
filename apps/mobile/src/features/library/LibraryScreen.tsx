@@ -18,6 +18,7 @@ import { decorativePresentationBorder } from '../appearance/appearanceStudioCont
 import { resolveMotionPolicy } from '../../services/motionPolicy';
 import { MediaCard } from '../../components/MediaCard';
 import { MobilePageHeader } from '../../components/MobilePageHeader';
+import { LibraryGuide } from './LibraryGuide';
 import { OrionDialog } from '../../components/OrionDialog';
 import { ContinueWatchingCard } from './ContinueWatchingCard';
 import { HistoryRow } from './HistoryRow';
@@ -266,7 +267,7 @@ export default function LibraryScreen() {
 
   return (
     <View style={[styles.safeArea, { backgroundColor: theme.background }]}>
-      <MobilePageHeader reserveFloatingTriggerInLandscape eyebrow="YOUR STORIES" title="Library" subtitle="Saved stories, progress and watch history." trailing={historyAction} />
+      <MobilePageHeader reserveFloatingTriggerInLandscape eyebrow="YOUR STORIES" title="Library" subtitle="Saved stories, progress and watch history." guide={!dialog && !sortDialogOpen ? <LibraryGuide /> : undefined} trailing={historyAction} />
       <View style={[styles.tabsFrame, styles.tabs, { paddingHorizontal: horizontalPadding }]}>
           {TABS.map((tab, index) => {
             const active = activeTab === tab.id;

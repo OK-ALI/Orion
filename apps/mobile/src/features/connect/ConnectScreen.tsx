@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { MobilePageHeader } from '../../components/MobilePageHeader';
+import { ConnectGuide } from './ConnectGuide';
 import { OrionDialog } from '../../components/OrionDialog';
 import { useConnectController } from './useConnectController';
 import { createConnectStyles } from './connectStyles';
@@ -36,6 +37,7 @@ export default function ConnectScreen() {
         eyebrow="REMOTE"
         title="Orion Connect"
         subtitle="Control Orion Desktop from this device over your local network."
+        guide={!isConnected && !controller.showPairingModal && !qrNotice && !showDisconnectModal ? <ConnectGuide /> : undefined}
         trailing={(
           <Pressable
             accessibilityRole="button"

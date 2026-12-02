@@ -117,15 +117,15 @@ function screenHarness(initial = {}, remembered = null, route = {}) {
  const h = hookHarness(), storage = backend(), localStore = new prefs.GlimpsePreferencesStore(storage);
  localStore.set({ ...initial, ...(remembered ? { rememberPosition: true, position: remembered } : {}) });
  const likesStore = new GlimpseLikesStore(storage, () => 100); const pushes = [], seeds = [], announcements = [], opened = [];
- const state = { focused: true, foreground: true, remoteReady: true };
+ const state = { focused: true, foreground: true, remoteReady: true, isLandscape: false };
  const feed = { reels: [reel(1, { title: 'Zulu' }), reel(2, { title: 'Alpha' }), reel(3, { title: 'Beta' })], status: 'ready', exhausted: true, canAutoExtend: true, loadMore: async () => {}, activeId: { current: null } };
  const mocks = { react: h.react,
-  'react-native': { Linking: { openURL: async value => { opened.push(value); } }, AccessibilityInfo: { announceForAccessibility: value => announcements.push(value) }, View: 'View', Text: 'Text', Pressable: 'Pressable', FlatList: 'FlatList', ActivityIndicator: 'ActivityIndicator', StyleSheet: { create: v => v } },
+  'react-native': { Linking: { openURL: async value => { opened.push(value); } }, AccessibilityInfo: { announceForAccessibility: value => announcements.push(value) }, View: 'View', Text: 'Text', Pressable: 'Pressable', FlatList: 'FlatList', ScrollView: 'ScrollView', ActivityIndicator: 'ActivityIndicator', StyleSheet: { create: v => v } },
   '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-router': { useLocalSearchParams: () => route, useIsFocused: () => state.focused, useRouter: () => ({ push: value => pushes.push(value) }) },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
   '../../context/ThemeContext': { useOrionTheme: () => ({ theme: {}, preferences: { reducedMotion: true }, systemReducedMotion: false }) },
   '../../context/PerformanceContext': { usePerformanceProfile: () => ({ resolvedProfile: 'balanced' }) }, '../../context/NetworkContext': { useNetworkStatus: () => ({ remoteReady: state.remoteReady }) },
-  '../../services/responsive': { useResponsiveLayout: () => ({ isLandscape: false }) }, './useGlimpseForeground': { useGlimpseForeground: () => state.foreground },
+  '../../services/responsive': { useResponsiveLayout: () => ({ isLandscape: state.isLandscape }) }, './useGlimpseForeground': { useGlimpseForeground: () => state.foreground },
   './useGlimpseFeed': { useGlimpseFeed: (_, __, seed) => { seeds.push(seed); return feed; } }, './glimpseLikesStorage': { getGlimpseLikesStore: () => likesStore },
   './glimpsePreferences': { useGlimpsePreferences: () => ({ ...localStore.getSnapshot(), saveError: false, update: patch => { localStore.set(patch); return true; } }) },
   '../../components/MobilePageHeader': { MobilePageHeader: 'Header' }, './GlimpseStage': { GlimpseStage: 'Stage' },
@@ -141,6 +141,31 @@ function screenHarness(initial = {}, remembered = null, route = {}) {
  const settle = async index => { list().props.onScrollBeginDrag(); list().props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { y: index * 500 } } }); await h.settle(); };
  return { h, state, feed, localStore, likesStore, pushes, seeds, announcements, opened, list, stages, active, control, dialog, tab, settle };
 }
+test('Glimpse keeps the existing gear and navigation rail when placing the Guide', async () => {
+ const t = screenHarness(); await t.h.settle();
+ const header = () => find(t.h.result, n => n.type === 'Header');
+ const rail = label => find(t.h.result, n => n.props?.accessibilityLabel === label);
+ const guide = () => find(t.h.result, n => n.props?.children?.type?.name === 'GlimpseGuide');
+ assert.equal(header().props.guide.type.name, 'GlimpseGuide');
+ assert.equal(header().props.trailing.props.accessibilityLabel, 'Glimpse settings');
+ assert.ok(!guide());
+ t.state.isLandscape = true; t.h.update();
+ assert.equal(header().props.guide, undefined);
+ const prevStyle = rail('Previous reel').props.style;
+ const nextStyle = rail('Next reel').props.style;
+ const reportPrev = y => rail('Previous reel').props.onLayout({ nativeEvent: { layout: { y } } });
+ reportPrev(83.5); await t.h.settle();
+ assert.deepEqual(Object.assign({}, ...guide().props.style), { position: 'absolute', start: 2, width: 44, height: 44, top: 27.5 });
+ assert.deepEqual(rail('Previous reel').props.style, prevStyle);
+ assert.deepEqual(rail('Next reel').props.style, nextStyle);
+ assert.equal(t.list().props.snapToInterval, 500);
+ assert.equal(t.active()[0].reel.id, reel(1).id);
+ reportPrev(55); await t.h.settle(); assert.ok(!guide());
+ t.state.isLandscape = false; t.h.update();
+ assert.equal(header().props.guide.type.name, 'GlimpseGuide');
+ assert.ok(!guide()); t.h.dispose();
+});
+
 test('sorting and append retain canonical Liked/Discover anchors; search stays within each tab', async () => {
  const t = screenHarness(); await t.h.settle(); await t.settle(1); t.stages()[1].onLike(); await t.h.settle();
  t.tab('Liked'); await t.h.settle(); assert.equal(t.active()[0].reel.id, reel(2).id);

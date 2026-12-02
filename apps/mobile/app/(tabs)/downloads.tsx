@@ -8,6 +8,7 @@ import type { MobileDownloadPreferencesV1 } from '@orion/shared/types';
 import { useOrionTheme } from '../../src/context/ThemeContext';
 import { useResponsiveLayout } from '../../src/services/responsive';
 import { MobilePageHeader } from '../../src/components/MobilePageHeader';
+import { DownloadsGuide } from '../../src/features/downloads/DownloadsGuide';
 import { OrionDialog } from '../../src/components/OrionDialog';
 import { getMobileDownloadCapability } from '../../src/services/downloadManager';
 import { DownloadActivityList } from '../../src/features/downloads/DownloadActivityList';
@@ -62,6 +63,7 @@ export default function DownloadsScreen() {
   const [preferences, setPreferences] = useState<MobileDownloadPreferencesV1>(getMobileDownloadPreferencesV1);
   const [management, setManagement] = useState<{ assetIds: string[] } | null>(null);
   const [localPlaybackError, setLocalPlaybackError] = useState<string | null>(null);
+  const [localPlaybackPending, setLocalPlaybackPending] = useState(false);
   const playbackOwner = useRef<{ latestRequest: number } | null>(null);
 
   useEffect(() => subscribeMobileDownloadRepositoryV1((snapshot) => {
@@ -79,6 +81,7 @@ export default function DownloadsScreen() {
     return () => {
       playbackOwner.current = null;
       setLocalPlaybackError(null);
+      setLocalPlaybackPending(false);
       setManagement(null);
     };
   }, []));
@@ -89,9 +92,12 @@ export default function DownloadsScreen() {
     // A newer user-initiated attempt supersedes older results within this route visit.
     const request = ++owner.latestRequest;
     setLocalPlaybackError(null);
+    setLocalPlaybackPending(true);
     void playNativeDownloadAssetLocallyV1(assetId).catch((error: unknown) => {
       if (playbackOwner.current !== owner || owner.latestRequest !== request) return;
       setLocalPlaybackError(error instanceof Error ? error.message : 'No compatible local video player is available.');
+    }).finally(() => {
+      if (playbackOwner.current === owner && owner.latestRequest === request) setLocalPlaybackPending(false);
     });
   };
 
@@ -125,6 +131,7 @@ export default function DownloadsScreen() {
 
       <MobilePageHeader
         reserveFloatingTriggerInLandscape
+        guide={isFocused && !management && !localPlaybackError && !localPlaybackPending ? <DownloadsGuide /> : undefined}
         trailing={phoneLandscape ? downloadSettingsAction : undefined}
         eyebrow="OFFLINE"
         title="Downloads"

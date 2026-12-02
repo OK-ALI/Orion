@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { spacing } from '@orion/shared/tokens';
 import { OrionDialog } from '../../components/OrionDialog';
 import { MobilePageHeader } from '../../components/MobilePageHeader';
+import { FeedbackGuide } from './FeedbackGuide';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { useNetworkStatus } from '../../context/NetworkContext';
 import { usePerformanceProfile } from '../../context/PerformanceContext';
@@ -96,7 +97,7 @@ export default function FeedbackScreen() {
   function editAttempted() {confirm('Edit this report?','A previous attempt may already have reached Orion. Editing starts a new submission. You can try again first to recover its confirmation.',[{text:'Keep checking',style:'cancel'},{text:'Edit report',onPress:()=>{void newFeedback(draft!.type).then(next=>{if(current.current?.draft)persist({...current.current,draft:{...current.current.draft,requestId:next.requestId,attempted:false,frozenSubmission:undefined,failed:false}});});}}]);}
   const title=page==='home'?'Feedback':page==='history'?'Feedback History':page==='details'?'Feedback Details':page==='success'?'Feedback sent':draft?.type==='followup'?'Add to Feedback':kindLabel(draft?.type||'problem');
   const back=()=>{if(page==='form')leaveForm();else if(page==='home')router.back();else navigatePage(page==='details'?'history':'home');};
-  return <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':'height'} style={{flex:1,backgroundColor:theme.background}}><MobilePageHeader eyebrow="YOUR VOICE" title={title} subtitle={page==='home'?'Help improve Orion.':undefined} trailing={<Pressable accessibilityRole="button" accessibilityLabel="Back from Feedback" onPress={back} disabled={busy} style={{minWidth:48,minHeight:48,justifyContent:'center',alignItems:'center'}}><Ionicons name="arrow-back" size={24} color={theme.accent}/></Pressable>}/>
+  return <KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':'height'} style={{flex:1,backgroundColor:theme.background}}><MobilePageHeader eyebrow="YOUR VOICE" title={title} subtitle={page==='home'?'Help improve Orion.':undefined} guide={page==='home'&&!dialog&&!busy?<FeedbackGuide/>:undefined} trailing={<Pressable accessibilityRole="button" accessibilityLabel="Back from Feedback" onPress={back} disabled={busy} style={{minWidth:48,minHeight:48,justifyContent:'center',alignItems:'center'}}><Ionicons name="arrow-back" size={24} color={theme.accent}/></Pressable>}/>
   <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{width:'100%',maxWidth:760,alignSelf:'center',paddingHorizontal:18,paddingBottom:insets.bottom+96,gap:spacing[4]}}>
     {!!error&&<Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{fontFamily:'Inter',fontSize:15,lineHeight:24,color:theme.text}}>{error}</Text>}
     {page==='home'&&<>

@@ -9,6 +9,7 @@ export interface MobilePageHeaderProps {
   title: string;
   subtitle?: string;
   trailing?: ReactNode;
+  guide?: ReactNode;
   compact?: boolean;
   layoutMode?: 'regular' | 'compact';
   reserveFloatingTriggerInLandscape?: boolean;
@@ -19,6 +20,7 @@ export function MobilePageHeader({
   title,
   subtitle,
   trailing,
+  guide,
   compact = false,
   layoutMode = 'regular',
   reserveFloatingTriggerInLandscape = false,
@@ -39,6 +41,22 @@ export function MobilePageHeader({
   const physicalRight = phoneLandscape ? Math.max(0, (insets.right ?? 0) - (rtl ? 0 : spaceAfterHeader)) : 0;
   const leftInset = mirrored ? physicalRight : physicalLeft;
   const rightInset = mirrored ? physicalLeft : physicalRight;
+  const [guideLayouts, setGuideLayouts] = useState<GuideLayouts>({});
+  const guideLayout = (part: GuidePart) => ({ nativeEvent }: LayoutChangeEvent) => {
+    const { width: partWidth, height } = nativeEvent.layout;
+    setGuideLayouts(previous => {
+      const prior = previous[part];
+      if (prior?.width === partWidth && prior.height === height) return previous;
+      return { ...previous, [part]: { width: partWidth, height } };
+    });
+  };
+  const row = guideLayouts.row;
+  const eyebrowLayout = guideLayouts.eyebrow;
+  const trailingLayout = guideLayouts.trailing;
+  const guideEnd = trailing ? (trailingLayout?.width ?? 0) + 8 : 0;
+  const guideStart = eyebrow ? (eyebrowLayout?.width ?? 0) + HEADER_ACTION_GAP : 0;
+  const guideFits = !!guide && row && (!eyebrow || eyebrowLayout) && (!trailing || trailingLayout)
+    && row.height >= GUIDE_TARGET && row.width >= guideStart + GUIDE_TARGET + guideEnd;
   const measureHeader = ({ nativeEvent }: LayoutChangeEvent) => {
     const headerWidth = nativeEvent.layout.width;
     setHeaderFrame(previous => previous?.windowWidth === width && previous.width === headerWidth
@@ -58,9 +76,10 @@ export function MobilePageHeader({
         },
       ]}
     >
-      <View style={styles.topRow}>
-        {!!eyebrow && <Text style={[styles.eyebrow, { color: theme.accent }, !!trailing && (leftInset > 0 || rightInset > 0) && styles.eyebrowInset]}>{eyebrow}</Text>}
-        {!!trailing && <View style={styles.trailing}>{trailing}</View>}
+      <View style={styles.topRow} onLayout={guide ? guideLayout('row') : undefined}>
+        {!!eyebrow && <Text onLayout={guide ? guideLayout('eyebrow') : undefined} style={[styles.eyebrow, { color: theme.accent }, !!trailing && (leftInset > 0 || rightInset > 0) && styles.eyebrowInset]}>{eyebrow}</Text>}
+        {guideFits && <View style={[styles.guide, { end: guideEnd, top: (row.height - GUIDE_TARGET) / 2 }]}>{guide}</View>}
+        {!!trailing && <View onLayout={guide ? guideLayout('trailing') : undefined} style={styles.trailing}>{trailing}</View>}
       </View>
       <Text accessibilityRole="header" style={[styles.title, (isCompact || isLandscape) && styles.titleCompact, { color: theme.text }]}>{title}</Text>
       {!!subtitle && <Text style={[styles.subtitle, { color: theme.textSecondary }]}>{subtitle}</Text>}
@@ -68,9 +87,16 @@ export function MobilePageHeader({
   );
 }
 
+const GUIDE_TARGET = 44;
+const HEADER_ACTION_GAP = 12;
+
+type GuidePart = 'row' | 'eyebrow' | 'trailing';
+type GuideLayouts = Partial<Record<GuidePart, { width: number; height: number }>>;
+
 const styles = StyleSheet.create({
   header: { width: '100%' },
-  topRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  topRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: HEADER_ACTION_GAP },
+  guide: { position: 'absolute', width: GUIDE_TARGET, height: GUIDE_TARGET },
   trailing: { flexShrink: 0, minHeight: 44, justifyContent: 'center' },
   eyebrowInset: { flexShrink: 1 },
   eyebrow: { fontSize: 11, lineHeight: 16, fontWeight: '900', letterSpacing: 2.1, marginBottom: 2 },

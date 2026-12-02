@@ -28,6 +28,10 @@ import { GlimpseControls } from './GlimpseControls';
 import { glimpseLoadFailureCopy } from './glimpseLoadFailure';
 import { glimpseStageWidth } from './glimpseLayout';
 import { glimpseYouTubeUrl, type GlimpseVideoFailure } from './glimpseEmbed';
+import { GlimpseGuide } from './GlimpseGuide';
+
+const GUIDE_TARGET = 44;
+const REEL_RAIL_WIDTH = 48;
 
 export default function GlimpseScreen() {
   const { theme, preferences, systemReducedMotion } = useOrionTheme();
@@ -70,6 +74,8 @@ export default function GlimpseScreen() {
   const [failed, setFailed] = useState<Map<string, GlimpseVideoFailure>>(() => new Map());
   const [pageHeight, setPageHeight] = useState(0);
   const [pageWidth, setPageWidth] = useState(0);
+  const [previousTop, setPreviousTop] = useState<number | null>(null);
+  const railGuideTop = previousTop === null ? -1 : previousTop - spacing[3] - GUIDE_TARGET;
   const [alignedData, setAlignedData] = useState<string | null>(null);
   const list = useRef<FlatList<GlimpseReel>>(null);
   const enabled = focused && foreground && network.remoteReady && tab === 'discover' && !navigating && !controlsBlocked && !sortVisible && !scrolling;
@@ -169,6 +175,7 @@ export default function GlimpseScreen() {
   };
   const noMatches = baseReels.length > 0 && reels.length === 0;
   const header = <MobilePageHeader eyebrow="DISCOVER STORIES" title="Glimpse" compact={controlsExpanded} subtitle={isLandscape || controlsExpanded ? undefined : 'Discover stories through a clip.'}
+      guide={!isLandscape ? <GlimpseGuide /> : undefined}
       reserveFloatingTriggerInLandscape trailing={<Pressable accessibilityRole="button" accessibilityLabel="Glimpse settings"
         onPress={() => leave({ pathname: '/settings', params: { section: 'glimpse', glimpseEntry: String(Date.now()) } })} style={styles.icon}>
         <Ionicons name="settings-outline" size={22} color={theme.accent} />
@@ -250,7 +257,12 @@ export default function GlimpseScreen() {
           </Pressable>}
         </View>}
         {reels.length > 0 && pageHeight > 0 && <View style={styles.sideRail}>
+              {/* Use the measured rail clearance without adding a layout item to its centered stack. */}
+              {isLandscape && railGuideTop >= 0 && <View style={[styles.railGuide, { top: railGuideTop }]}>
+                <GlimpseGuide />
+              </View>}
               <Pressable accessibilityRole="button" accessibilityLabel="Previous reel" disabled={index === 0}
+                onLayout={isLandscape ? event => setPreviousTop(event.nativeEvent.layout.y) : undefined}
                 accessibilityState={{ disabled: index === 0 }} style={[styles.railButton, { opacity: index > 0 ? 1 : 0.35 }]}
                 onPress={() => { cancelAdvance(); move(index - 1); }}>
                 <View style={[styles.railIcon, { borderColor: theme.border, backgroundColor: theme.elevated }]}><Ionicons name="chevron-up" size={22} color={theme.text} /></View>
@@ -297,7 +309,8 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', borderWidth: 1, borderRadius: radii.lg, padding: spacing[1], marginBottom: spacing[2] },
   tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md }, tabLabel: { fontSize: 14, fontWeight: '700' },
   reelRow: { alignItems: 'flex-start', width: '100%' }, clipList: { flex: 1, minWidth: 0 },
-  sideRail: { width: 48, alignItems: 'center', justifyContent: 'center', gap: spacing[3], flexShrink: 0 },
+  sideRail: { width: REEL_RAIL_WIDTH, alignItems: 'center', justifyContent: 'center', gap: spacing[3], flexShrink: 0 },
+  railGuide: { position: 'absolute', start: (REEL_RAIL_WIDTH - GUIDE_TARGET) / 2, width: GUIDE_TARGET, height: GUIDE_TARGET },
   railButton: { minWidth: 44, minHeight: 64, alignItems: 'center', justifyContent: 'center', gap: spacing[1] },
   railIcon: { width: 44, height: 44, borderWidth: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }, railLabel: { fontSize: 10, fontWeight: '600', textAlign: 'center' },
   feed: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', minHeight: 0 }, viewport: { flex: 1, minHeight: 0, flexDirection: 'row', gap: spacing[2] },
