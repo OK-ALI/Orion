@@ -24,6 +24,7 @@ import { decorativePresentationBorder } from '../../src/features/appearance/appe
 import { STUDIO_THEME_CHOICES, THEME_DETAILS, THEME_NAMES } from "../../src/features/appearance/appearanceStudioDraft";
 import { usePerformanceProfile } from "../../src/context/PerformanceContext";
 import { MobilePageHeader } from "../../src/components/MobilePageHeader";
+import { SettingsGuide } from "../../src/features/settings/SettingsGuide";
 import { useResponsiveLayout } from "../../src/services/responsive";
 import {
   MOBILE_SETTINGS_SECTION_BY_ID,
@@ -481,6 +482,7 @@ export default function MobileSettingsScreen() {
         eyebrow="ORION MOBILE"
         title="Settings"
         subtitle="Customize Orion Mobile on this device."
+        trailing={<SettingsGuide />}
       />
 
       <SettingsSectionNavigator

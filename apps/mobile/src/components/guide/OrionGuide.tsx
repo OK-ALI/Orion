@@ -4,10 +4,10 @@ import { useOrionTheme } from '../../context/ThemeContext';
 import { useResponsiveLayout } from '../../services/responsive';
 import { focusGuideNode, OrionGuideSheet, type OrionGuideContent } from './OrionGuideSheet';
 
-export type { OrionGuideContent } from './OrionGuideSheet';
+export type { OrionGuideContent, OrionGuideTextRun } from './OrionGuideSheet';
 
 /** Presentation state stays here, separate from the page's query and filters. */
-export function OrionGuide({ content }: { content: OrionGuideContent }) {
+export function OrionGuide({ content, headerAligned = false }: { content: OrionGuideContent; headerAligned?: boolean }) {
   const { theme } = useOrionTheme();
   const { isTablet, isLandscape } = useResponsiveLayout();
   const [visible, setVisible] = useState(false);
@@ -30,7 +30,7 @@ export function OrionGuide({ content }: { content: OrionGuideContent }) {
         accessibilityLabel={`Open ${content.title}`} accessibilityHint="Show help for this page without leaving it."
         aria-expanded={visible} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onPress={() => { Keyboard.dismiss(); setVisible(true); }}
-        style={[styles.trigger, { marginTop: isTablet || isLandscape ? 64 : 16 }]}>
+        style={[styles.trigger, { marginTop: headerAligned ? 0 : isTablet || isLandscape ? 64 : 16 }]}>
         {({ pressed }) => (
           <View testID={`guide-badge-${content.id}`} accessible={false} pointerEvents="none"
             style={[styles.badge, { backgroundColor: pressed ? theme.surfaceHover : theme.surface,

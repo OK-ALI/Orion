@@ -228,6 +228,7 @@ test('Glimpse Settings first-entry jump retries after native content grows; orig
      setTheme: noop, setReducedMotion: noop, setFollowSystem: noop, setCustomAccent: noop }) },
    '../../src/context/PerformanceContext': { usePerformanceProfile: () => ({ selection: 'balanced', resolvedProfile: 'balanced', setSelection: noop }) },
    '../../src/services/responsive': { useResponsiveLayout: () => ({ isTablet: false }) }, '../../src/components/MobilePageHeader': { MobilePageHeader: 'Header' },
+   '../../src/features/settings/SettingsGuide': { SettingsGuide: 'SettingsGuide' },
    '../../src/features/settings/settingsSectionOrderPreferences': { useSettingsSectionOrderPreferences: () => ({ order, save: noop }) },
    '../../src/features/settings/SettingsSectionNavigator': { SettingsSectionNavigator: 'Navigator' },
    ...Object.fromEntries(['AccountSettingsContent', 'UpdatesSettingsContent', 'NotificationSettingsContent', 'HomeLayoutSettingsContent'].map(name => [`../../src/features/settings/${name}`, { [name]: name }])),

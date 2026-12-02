@@ -3,13 +3,21 @@ import { AccessibilityInfo, Animated, findNodeHandle, Modal, Platform, Pressable
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { resolveMotionPolicy } from '../../services/motionPolicy';
+import { studioAccentForeground } from '../../features/appearance/appearanceStudioContrast';
 
 const GUIDE_FADE_MS = 160;
+
+export interface OrionGuideTextRun {
+  readonly text: string;
+  readonly emphasis?: 'strong' | 'accent';
+}
+
+export type OrionGuideBody = string | readonly OrionGuideTextRun[];
 
 export interface OrionGuideContent {
   readonly id: string;
   readonly title: string;
-  readonly sections: readonly { readonly id: string; readonly title: string; readonly body: string }[];
+  readonly sections: readonly { readonly id: string; readonly title: string; readonly body: OrionGuideBody }[];
   readonly actionLabel: string;
 }
 
@@ -32,6 +40,7 @@ export function OrionGuideSheet({ content, onClose }: {
   const { reduceMotion } = resolveMotionPolicy(preferences.reducedMotion, systemReducedMotion);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const readableAccent = studioAccentForeground(theme, theme.elevated);
   const heading = useRef<View>(null);
   const [closing, setClosing] = useState(false);
   const [opacity] = useState(() => new Animated.Value(reduceMotion ? 1 : 0));
@@ -75,7 +84,7 @@ export function OrionGuideSheet({ content, onClose }: {
         <View testID={`guide-sheet-${content.id}`} accessibilityViewIsModal onAccessibilityEscape={requestClose}
           style={[styles.sheet, { backgroundColor: theme.elevated, borderColor: theme.border,
             borderTopColor: theme.accent, maxHeight: Math.max(0, height - insets.top - insets.bottom - 24) }]}>
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.content}
+          <ScrollView testID={`guide-scroll-${content.id}`} style={styles.scroll} contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator>
             <View style={styles.header}>
               <View ref={heading} accessible accessibilityRole="header" accessibilityLabel={content.title}
@@ -91,7 +100,23 @@ export function OrionGuideSheet({ content, onClose }: {
             {content.sections.map((section) => (
               <View key={section.id} style={styles.section}>
                 <Text allowFontScaling accessibilityRole="header" style={[styles.sectionTitle, { color: theme.text }]}>{section.title}</Text>
-                <Text allowFontScaling style={[styles.body, { color: theme.textSecondary }]}>{section.body}</Text>
+                <Text testID={`guide-body-${content.id}-${section.id}`} allowFontScaling style={[styles.body, { color: theme.textSecondary }]}>
+                  {typeof section.body === 'string'
+                    ? section.body
+                    : section.body.map((run, index) => (
+                      <Text
+                        key={`${section.id}-${index}`}
+                        testID={`guide-run-${content.id}-${section.id}-${index}`}
+                        style={run.emphasis === 'strong'
+                          ? [styles.strongRun, { color: theme.text }]
+                          : run.emphasis === 'accent'
+                            ? [styles.accentRun, { color: readableAccent }]
+                            : undefined}
+                      >
+                        {run.text}
+                      </Text>
+                    ))}
+                </Text>
               </View>
             ))}
             <Pressable accessibilityRole="button" onPress={requestClose}
@@ -119,6 +144,8 @@ const styles = StyleSheet.create({
   section: { gap: 6 },
   sectionTitle: { fontFamily: 'Inter', fontSize: 16, lineHeight: 24, fontWeight: '700' },
   body: { fontFamily: 'Inter', fontSize: 15, lineHeight: 23 },
+  strongRun: { fontWeight: '700' },
+  accentRun: { fontWeight: '700' },
   action: { minHeight: 48, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 24, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   actionText: { fontFamily: 'Inter', fontSize: 16, lineHeight: 24, fontWeight: '700', textAlign: 'center' },
 });
