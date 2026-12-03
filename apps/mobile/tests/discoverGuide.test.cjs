@@ -1,5 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
+const path=require('node:path');
 const {createGuideHarness,testing,dom}=require('./helpers/guideDomHarness.cjs');
 test.afterEach(()=>testing.cleanup());test.after(()=>dom.window.close());
 const open=h=>h.fireEvent.click(h.screen.getByRole('button',{name:'Open Discover Guide'}));
@@ -16,10 +17,44 @@ test('compact Guide has one 26dp badge inside a transparent 44dp target with cen
 test('keyboard focus highlights only the compact badge and preserves the trigger label',()=>{
  const h=createGuideHarness(),trigger=h.screen.getByRole('button',{name:'Open Discover Guide'});h.act(()=>trigger.focus());assert.equal(getComputedStyle(h.screen.getByTestId('guide-badge-discover')).borderTopColor,`rgb(${rgb(h.env.theme.text).join(', ')})`);assert.equal(trigger.getAttribute('aria-expanded'),'false');assert.equal(getComputedStyle(trigger).outlineWidth,'0px');
 });
-test('Guide starts closed and opens the exact approved offline copy without navigation or persistence',()=>{
- const h=createGuideHarness();assert.equal(h.screen.queryByText('Discover Guide'),null);open(h);
- for(const copy of ['Discover Guide','Find something to watch','Search for movies, TV shows, or people using the search bar.','Refine your search','Use the available filters to narrow your results and find relevant titles.','Explore the details','Select a title to view its information and available viewing options.','Got it'])assert.ok(h.screen.getByText(copy));
- assert.equal(h.screen.getByRole('button',{name:'Open Discover Guide'}).getAttribute('aria-expanded'),'true');assert.deepEqual(h.events.network,[]);assert.deepEqual(h.events.writes,[]);assert.deepEqual(h.events.routes,[]);
+test('Guide starts closed and opens the exact approved offline copy without navigation or persistence', () => {
+  const h = createGuideHarness();
+  assert.equal(h.screen.queryByText('Discover Guide'), null);
+  open(h);
+  const sections = [
+    ['find', 'Find something to watch',
+      'Search for movies, TV shows, or people using the search bar.', 'search bar'],
+    ['refine', 'Refine your search',
+      'Use the available filters to narrow your results and find relevant titles.', 'filters'],
+    ['details', 'Explore the details',
+      'Select a title to view its information and available viewing options.', 'Select a title'],
+  ];
+  const viewport = h.screen.getByTestId('guide-scroll-discover');
+  const headings = h.within(viewport).getAllByRole('heading');
+  assert.deepEqual(headings.map(node => node.textContent), ['Discover Guide', ...sections.map(([, title]) => title)]);
+  const paragraphs = [...viewport.querySelectorAll('[data-testid^="guide-body-discover-"]')];
+  assert.deepEqual(paragraphs.map(node => [node.dataset.testid, node.textContent]),
+    sections.map(([id, , text]) => [`guide-body-discover-${id}`, text]));
+
+  const {theme} = h.env;
+  const accentPath = path.resolve(__dirname, '../src/features/appearance/appearanceStudioContrast.ts');
+  const {studioAccentForeground} = h.load(accentPath);
+  const accent = `rgb(${rgb(studioAccentForeground(theme, theme.elevated)).join(', ')})`;
+  const normal = `rgb(${rgb(theme.textSecondary).join(', ')})`;
+  for (const [index, [, title, , phrase]] of sections.entries()) {
+    const paragraph = paragraphs[index];
+    assert.equal(getComputedStyle(paragraph).color, normal, title);
+    const emphasized = [...paragraph.querySelectorAll('[data-testid^="guide-run-discover-"]')].flatMap(node => {
+      const {color, fontWeight} = getComputedStyle(node);
+      return color === normal && fontWeight !== '700' ? [] : [[node.textContent, color, fontWeight]];
+    });
+    assert.deepEqual(emphasized, [[phrase, accent, '700']], title);
+  }
+  assert.ok(viewport.contains(h.screen.getByRole('button', {name:'Got it'})));
+  assert.equal(h.screen.getByRole('button', {name:'Open Discover Guide'}).getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(h.events.network, []);
+  assert.deepEqual(h.events.writes, []);
+  assert.deepEqual(h.events.routes, []);
 });
 for(const label of ['Got it','Close Discover Guide'])test(label+' dismisses and restores focus to the trigger',async()=>{const h=createGuideHarness();const trigger=h.screen.getByRole('button',{name:'Open Discover Guide'});h.act(()=>trigger.focus());open(h);h.fireEvent.click(h.screen.getByRole('button',{name:label}));await gone();await h.waitFor(()=>assert.ok(document.activeElement===trigger));});
 test('the native Modal Android Back callback dismisses without navigation',async()=>{const h=createGuideHarness({platform:'android'});open(h);h.nativeBack();await gone();assert.deepEqual(h.events.routes,[]);assert.ok(h.events.nativeFocus.length>0);});

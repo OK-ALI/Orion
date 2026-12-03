@@ -7,16 +7,113 @@ const { createGuideHarness, testing, React, dom } = require('./helpers/guideDomH
 const { landscapeFixture, modes, findAll, flatten, fixtureConnect, fixtureLibraryHistory } = require('./phoneLandscapeNavigation.test.cjs');
 
 const approved = [
-  ['library', 'Library', 'My List', 'Continue Watching', 'Watch History'],
-  ['downloads', 'Downloads', 'Find a download', 'Watch offline', 'Manage downloads'],
-  ['connect', 'Connect', 'Get your devices ready', 'Pair the devices', 'Use your phone as a remote'],
-  ['feedback', 'Feedback', 'Choose the feedback type', 'Review what you send', 'Find a report or add context'],
+  {
+    id: 'library',
+    component: 'Library',
+    sections: [
+      {
+        id: 'my-list',
+        title: 'My List',
+        body: 'Add to My List from a title’s details to save it for later. Use the movie and TV & Anime filters, watched filters or Sort to find something you saved.',
+        emphasis: [['Add to My List', 'accent']],
+      },
+      {
+        id: 'continue',
+        title: 'Continue Watching',
+        body: 'Continue shows titles with progress. Choose Resume to pick up where you left off. The card also offers actions to mark a title as watched or remove it from Continue.',
+        emphasis: [['Continue', 'strong'], ['Resume', 'accent']],
+      },
+      {
+        id: 'history',
+        title: 'Watch History',
+        body: 'History shows what you watched. Remove one entry from its row, or use Clear watch history to review and confirm removing the list.',
+        emphasis: [['History', 'strong'], ['Clear watch history', 'accent']],
+      },
+    ],
+  },
+  {
+    id: 'downloads',
+    component: 'Downloads',
+    sections: [
+      {
+        id: 'status',
+        title: 'Find a download',
+        body: 'Active shows work in progress. Completed shows titles ready for offline viewing. Needs attention helps you find files Orion cannot currently access.',
+        emphasis: [['Active', 'strong'], ['Completed', 'accent'], ['Needs attention', 'strong']],
+      },
+      {
+        id: 'offline',
+        title: 'Watch offline',
+        body: 'Play in Orion plays a completed download in Orion. When available, use Play Locally if you want to open the file with another compatible player.',
+        emphasis: [['Play in Orion', 'accent'], ['Play Locally', 'accent']],
+      },
+      {
+        id: 'manage',
+        title: 'Manage downloads',
+        body: 'Manage lets you select completed downloads for management. Use the Downloads settings gear to review the storage location, default quality and subtitle preferences.',
+        emphasis: [['Manage', 'accent'], ['settings gear', 'accent']],
+      },
+    ],
+  },
+  {
+    id: 'connect',
+    component: 'Connect',
+    sections: [
+      {
+        id: 'prepare',
+        title: 'Get your devices ready',
+        body: 'Orion Connect must be open on Orion Desktop. Connect both devices to the same local network before pairing.',
+        emphasis: [['Orion Connect', 'strong'], ['same local network', 'accent']],
+      },
+      {
+        id: 'pair',
+        title: 'Pair the devices',
+        body: 'Pair Desktop opens pairing. Enter the short-lived code shown on Desktop, or choose Scan QR Code and point the camera at the QR shown on Desktop. If the keyboard does not appear, tap Enter code.',
+        emphasis: [['Pair Desktop', 'accent'], ['Scan QR Code', 'accent'], ['Enter code', 'strong']],
+      },
+      {
+        id: 'remote',
+        title: 'Use your phone as a remote',
+        body: 'Once connected you can use the touchpad, directional pad, playback controls or keyboard. Use the connection indicator to disconnect when finished.',
+        emphasis: [['connection indicator', 'accent']],
+      },
+    ],
+  },
+  {
+    id: 'feedback',
+    component: 'Feedback',
+    sections: [
+      {
+        id: 'type',
+        title: 'Choose the feedback type',
+        body: 'Report a Problem describes something that did not work. Suggest a Feature explains an improvement. Choose General Feedback to share other thoughts.',
+        emphasis: [['Report a Problem', 'accent'], ['Suggest a Feature', 'accent'], ['General Feedback', 'accent']],
+      },
+      {
+        id: 'private',
+        title: 'Review what you send',
+        body: 'View included information lets you review diagnostics for a Problem report when enabled. Screenshots and a reply email are optional. Orion sends the report when you choose Send.',
+        emphasis: [['View included information', 'accent'], ['Send', 'accent']],
+      },
+      {
+        id: 'follow-up',
+        title: 'Find a report or add context',
+        body: 'View Feedback History shows sent reports on this device. Open one to copy its Feedback ID or select Add more information. Use Continue draft if you have an unfinished report.',
+        emphasis: [['View Feedback History', 'accent'], ['Add more information', 'accent'], ['Continue draft', 'strong']],
+      },
+    ],
+  },
 ];
+
+function rgbColor(hex) {
+  const channels = [1, 3, 5].map(index => Number.parseInt(hex.slice(index, index + 2), 16));
+  return `rgb(${channels.join(', ')})`;
+}
 
 test.afterEach(() => testing.cleanup());
 test.after(() => dom.window.close());
 
-for (const [id, component, ...sections] of approved) {
+for (const {id, component, sections} of approved) {
   const title = (id === 'connect' ? 'Orion Connect' : component) + ' Guide';
   const getGuide = harness => {
     harness.unmount();
@@ -35,11 +132,32 @@ for (const [id, component, ...sections] of approved) {
     assert.equal(trigger.getAttribute('aria-expanded'),'true');
     const sheet = harness.screen.getByTestId(`guide-sheet-${id}`);
     await harness.waitFor(() => assert.ok(sheet.contains(document.activeElement)));
-    for (const heading of [title, ...sections]) assert.ok(harness.screen.getByRole('heading',{name:heading}));
     const viewport = harness.screen.getByTestId(`guide-scroll-${id}`);
+    const headings = harness.within(viewport).getAllByRole('heading');
+    assert.deepEqual(headings.map(node => node.textContent), [title, ...sections.map(section => section.title)]);
+    const paragraphs = [...viewport.querySelectorAll(`[data-testid^="guide-body-${id}-"]`)];
+    assert.deepEqual(paragraphs.map(node => [node.dataset.testid, node.textContent]),
+      sections.map(section => [`guide-body-${id}-${section.id}`, section.body]));
+
+    const {theme} = harness.env;
+    const {studioAccentForeground} = harness.load(path.join(__dirname, '../src/features/appearance/appearanceStudioContrast.ts'));
+    const accent = rgbColor(studioAccentForeground(theme, theme.elevated));
+    const neutral = rgbColor(theme.text);
+    const normal = rgbColor(theme.textSecondary);
+    for (const [index, section] of sections.entries()) {
+      const paragraph = paragraphs[index];
+      assert.equal(getComputedStyle(paragraph).color, normal, section.title);
+      const emphasized = [...paragraph.querySelectorAll('[data-testid^="guide-run-"]')].flatMap(node => {
+        const {color, fontWeight} = getComputedStyle(node);
+        return color === normal && fontWeight !== '700' ? [] : [[node.textContent, color, fontWeight]];
+      });
+      assert.deepEqual(emphasized, section.emphasis.map(([phrase, kind]) => [
+        phrase, kind === 'accent' ? accent : neutral, '700',
+      ]), section.title);
+    }
+
     const action = harness.screen.getByRole('button',{name:'Got it'});
     assert.ok(viewport.contains(action));
-    assert.equal(viewport.querySelectorAll(`[data-testid^="guide-run-${id}-"]`).length,sections.length*2);
     harness.fireEvent.click(action);
     await harness.waitFor(() => assert.ok(document.activeElement === trigger, 'Focus did not return to the opener'));
     assert.equal(trigger.getAttribute('aria-expanded'),'false');

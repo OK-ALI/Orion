@@ -7,17 +7,28 @@ export const DISCOVER_GUIDE = {
     {
       id: 'find',
       title: 'Find something to watch',
-      body: 'Search for movies, TV shows, or people using the search bar.',
+      body: [
+        { text: 'Search for movies, TV shows, or people using the ' },
+        { text: 'search bar', emphasis: 'accent' },
+        { text: '.' },
+      ],
     },
     {
       id: 'refine',
       title: 'Refine your search',
-      body: 'Use the available filters to narrow your results and find relevant titles.',
+      body: [
+        { text: 'Use the available ' },
+        { text: 'filters', emphasis: 'accent' },
+        { text: ' to narrow your results and find relevant titles.' },
+      ],
     },
     {
       id: 'details',
       title: 'Explore the details',
-      body: 'Select a title to view its information and available viewing options.',
+      body: [
+        { text: 'Select a title', emphasis: 'accent' },
+        { text: ' to view its information and available viewing options.' },
+      ],
     },
   ],
   actionLabel: 'Got it',

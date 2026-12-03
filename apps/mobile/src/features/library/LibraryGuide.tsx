@@ -9,7 +9,7 @@ export const LIBRARY_GUIDE = {
       id: 'my-list',
       title: 'My List',
       body: [
-        { text: 'Add to My List', emphasis: 'strong' },
+        { text: 'Add to My List', emphasis: 'accent' },
         { text: ' from a title’s details to save it for later. Use the movie and TV & Anime filters, watched filters or Sort to find something you saved.' },
       ],
     },
@@ -18,7 +18,9 @@ export const LIBRARY_GUIDE = {
       title: 'Continue Watching',
       body: [
         { text: 'Continue', emphasis: 'strong' },
-        { text: ' shows titles with progress. Choose Resume to pick up where you left off. The card also offers actions to mark a title as watched or remove it from Continue.' },
+        { text: ' shows titles with progress. Choose ' },
+        { text: 'Resume', emphasis: 'accent' },
+        { text: ' to pick up where you left off. The card also offers actions to mark a title as watched or remove it from Continue.' },
       ],
     },
     {
@@ -26,7 +28,9 @@ export const LIBRARY_GUIDE = {
       title: 'Watch History',
       body: [
         { text: 'History', emphasis: 'strong' },
-        { text: ' shows what you watched. Remove one entry from its row, or use Clear watch history to review and confirm removing the list.' },
+        { text: ' shows what you watched. Remove one entry from its row, or use ' },
+        { text: 'Clear watch history', emphasis: 'accent' },
+        { text: ' to review and confirm removing the list.' },
       ],
     },
   ],
