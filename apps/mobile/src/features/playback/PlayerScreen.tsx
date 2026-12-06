@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useNavigationContainerRef, useRouter } from 'expo-router';
 import {
   getSourceResumeParams,
   getSourceUrl,
@@ -57,6 +57,15 @@ import {
 import type { VerifiedPlaybackSnapshot } from './playerTypes';
 import { MobilePlayerControllerProvider, useMobilePlayerController } from './MobilePlayerController';
 import { NextEpisodePrompt } from './NextEpisodePrompt';
+import { OfflineUpNext, type OfflineEpisodeEnd, type OfflineEpisodeSuccessor, type OfflineHandoff } from './OfflineUpNext';
+import {
+  OFFLINE_UP_NEXT_INTERRUPTED,
+  cancelOfflineUpNextLaunch,
+  canLaunchOfflineSuccessor,
+  consumeOfflineUpNextLaunch,
+  prepareOfflineUpNextLaunch,
+  watchOfflinePlaybackInterruption,
+} from './offlineUpNextLifecycle';
 import { PlayerStateOverlay } from '../../components/player/PlayerStateOverlay';
 import {
   getNextReleasedEpisode,
@@ -80,6 +89,7 @@ type PlayerRouteParams = {
   episodeTitle?: string;
   offlineAssetId?: string;
   isOffline?: string;
+  offlineUpNext?: string;
   nextSourceId?: string;
   nextAnimeVariant?: string;
   animeHint?: string;
@@ -115,7 +125,11 @@ function OfflinePlaybackPreparationSurface({
 
 export default function PlayerScreen() {
   const router = useRouter();
-  const { isLandscape, toggleOrientation, releaseOrientation, entryReady = true, onPlayerLayout } = usePlayerOrientation();
+  const navigation = useNavigation();
+  const navigationContainer = useNavigationContainerRef();
+  const getCurrentPlayerRoute = useCallback((): { key: string; params?: Readonly<object> } | undefined =>
+    navigationContainer.getCurrentRoute(), [navigationContainer]);
+  const { isLandscape, toggleOrientation, releaseOrientation, entryReady = true, onPlayerLayout, isPlayerForeground } = usePlayerOrientation();
   const exitPlayer = useCallback(async () => {
     if (routeTypeRef.current === 'movie') clearMovieAnimeFlowChoice(String(routeIdRef.current));
     else clearAnimeFlowChoice(String(routeIdRef.current));
@@ -124,13 +138,21 @@ export default function PlayerScreen() {
   }, [releaseOrientation, router]);
   const {
     id, type, title, season, episode, year, seriesTitle,
-    posterPath, backdropPath, episodeTitle, offlineAssetId, isOffline, nextSourceId, nextAnimeVariant, animeHint,
+    posterPath, backdropPath, episodeTitle, offlineAssetId, isOffline, offlineUpNext, nextSourceId, nextAnimeVariant, animeHint,
   } =
     useLocalSearchParams<PlayerRouteParams>();
   const routeIdRef = useRef(id); routeIdRef.current = id;
   const routeTypeRef = useRef(type); routeTypeRef.current = type;
   const { getPlaybackProgress, getPlaybackSourcePreference } = useLibraryPlaybackActions();
   const offlineRequested = isOffline === 'true';
+  const continuingOffline = offlineRequested && typeof offlineUpNext === 'string' && offlineUpNext.length > 0;
+  const [offlineHandoff, setOfflineHandoff] = useState<OfflineHandoff | null>(null);
+  const handledOfflineSession = useRef<string | null>(null);
+  const stopWatchingOfflineReturn = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => {
+    stopWatchingOfflineReturn.current?.();
+    stopWatchingOfflineReturn.current = null;
+  }, [offlineAssetId, id, type, season, episode]);
   const [offlineResolutionAttempt, setOfflineResolutionAttempt] = useState(0);
   const [offlineSource, setOfflineSource] = useState<NativeOfflinePlaybackRouteV1 | null>(null);
   const [offlineError, setOfflineError] = useState<string | null>(null);
@@ -142,7 +164,7 @@ export default function PlayerScreen() {
     seriesTitle: type === 'tv' ? (seriesTitle || title || null) : null,
     season: resolvedSeason, episode: resolvedEpisode,
   }).itemKey;
-  const downloadIntentAtOpen = Boolean(getMobileDownloadSourceResolutionIntentV1(downloadItemKey));
+  const downloadIntentAtOpen = !offlineRequested && Boolean(getMobileDownloadSourceResolutionIntentV1(downloadItemKey));
   const [downloadResolutionLatched, setDownloadResolutionLatched] = useState(downloadIntentAtOpen);
   const downloadResolutionOnly = downloadIntentAtOpen || downloadResolutionLatched;
   const existingProgress = getPlaybackProgress(type, id, resolvedSeason, resolvedEpisode);
@@ -173,8 +195,12 @@ export default function PlayerScreen() {
   const initialSavedTime = existingProgress?.completed
     ? 0
     : Math.max(0, Number(existingProgress?.currentTime) || 0);
-  const [initialChoicePending, setInitialChoicePending] = useState(initialSavedTime > 30 && !downloadIntentAtOpen);
-  const [resumeTime, setResumeTime] = useState(downloadIntentAtOpen || initialSavedTime > 30 ? 0 : initialSavedTime);
+  const [initialChoicePending, setInitialChoicePending] = useState(
+    initialSavedTime > 30 && !downloadIntentAtOpen && !continuingOffline,
+  );
+  const [resumeTime, setResumeTime] = useState(
+    downloadIntentAtOpen || (initialSavedTime > 30 && !continuingOffline) ? 0 : initialSavedTime,
+  );
   const [forceStartFromBeginning, setForceStartFromBeginning] = useState(false);
   const [nextEpisodePrompt, setNextEpisodePrompt] = useState<NextEpisodeCandidate | null>(null);
   const completionHandledRef = useRef(new Set<string>());
@@ -182,6 +208,8 @@ export default function PlayerScreen() {
   const playbackIdentity = `${type}:${id}:s${resolvedSeason || 0}:e${resolvedEpisode || 0}`;
   const playbackIdentityRef = useRef(playbackIdentity);
   const currentIdentityRef = useRef(playbackIdentity); currentIdentityRef.current = playbackIdentity;
+  const offlineRouteRef = useRef(offlineRequested ? offlineAssetId : undefined);
+  offlineRouteRef.current = offlineRequested ? offlineAssetId : undefined;
   const [episodeTransition, setEpisodeTransition] = useState<string | null>(null);
   const episodeTransitionRef = useRef<string | null>(null);
   const [readyPlaybackIdentity, setReadyPlaybackIdentity] = useState(playbackIdentity);
@@ -223,6 +251,7 @@ export default function PlayerScreen() {
     setDownloadResolutionLatched(downloadIntentAtOpen);
     nextEpisodeRequestRef.current += 1;
     setNextEpisodePrompt(null);
+    setOfflineHandoff(null);
     publishHandoff(null);
     pendingAnimeSelection.current = null;
     setSourceId(routedNextSource || getPreferredMobileResumeSource(
@@ -236,10 +265,10 @@ export default function PlayerScreen() {
     const savedTime = routeProgress?.completed
       ? 0
       : Math.max(0, Number(routeProgress?.currentTime) || 0);
-    setInitialChoicePending(savedTime > 30 && !downloadIntentAtOpen);
-    setResumeTime(downloadIntentAtOpen || savedTime > 30 ? 0 : savedTime);
+    setInitialChoicePending(savedTime > 30 && !downloadIntentAtOpen && !continuingOffline);
+    setResumeTime(downloadIntentAtOpen || (savedTime > 30 && !continuingOffline) ? 0 : savedTime);
     setForceStartFromBeginning(false);
-  }, [downloadIntentAtOpen, getPlaybackProgress, getPlaybackSourcePreference, routedNextSource, id, playbackIdentity, publishHandoff, resolvedEpisode, resolvedSeason, type]);
+  }, [continuingOffline, downloadIntentAtOpen, getPlaybackProgress, getPlaybackSourcePreference, routedNextSource, id, playbackIdentity, publishHandoff, resolvedEpisode, resolvedSeason, type]);
 
   useEffect(() => { hydrateMobileSourceHealth(); }, []);
   useEffect(() => {
@@ -251,14 +280,27 @@ export default function PlayerScreen() {
     let disposed = false;
     setOfflineSource(null);
     setOfflineError(null);
+    const canContinue = () => !continuingOffline || (
+      navigation.isFocused() && canLaunchOfflineSuccessor(offlineUpNext, offlineAssetId, playbackIdentity)
+    );
+    if (!canContinue()) {
+      setOfflineError(OFFLINE_UP_NEXT_INTERRUPTED);
+      return undefined;
+    }
     classifyNativeOfflinePlaybackV1(offlineAssetId)
       .then((source) => {
         if (disposed) return;
+        if (!canContinue() || (continuingOffline && source.sourceKind !== 'file')) {
+          if (continuingOffline) cancelOfflineUpNextLaunch(offlineUpNext);
+          setOfflineError(OFFLINE_UP_NEXT_INTERRUPTED);
+          return;
+        }
         setOfflineSource(source);
         updateMobileDiagnostics({ playbackState: 'ready', playbackSurface: 'native' });
       })
       .catch((error: unknown) => {
         if (disposed) return;
+        if (continuingOffline) cancelOfflineUpNextLaunch(offlineUpNext);
         const message = error instanceof Error && error.message.trim()
           ? error.message
           : 'Orion could not prepare this offline download for playback.';
@@ -271,7 +313,16 @@ export default function PlayerScreen() {
         });
       });
     return () => { disposed = true; };
-  }, [offlineAssetId, offlineRequested, offlineResolutionAttempt]);
+  }, [continuingOffline, navigation, offlineAssetId, offlineRequested, offlineResolutionAttempt, offlineUpNext, playbackIdentity]);
+  useLayoutEffect(() => {
+    if (!continuingOffline) return undefined;
+    return () => cancelOfflineUpNextLaunch(offlineUpNext);
+  }, [continuingOffline, offlineUpNext]);
+
+  const authorizeAutomaticOfflineLaunch = useCallback(() => Boolean(
+    continuingOffline && offlineAssetId && isPlayerForeground() && navigation.isFocused()
+    && consumeOfflineUpNextLaunch(offlineUpNext, offlineAssetId, playbackIdentity)
+  ), [continuingOffline, isPlayerForeground, navigation, offlineAssetId, offlineUpNext, playbackIdentity]);
 
   useEffect(() => {
     const health = getMobileSourceHealth(sourceId, type);
@@ -606,6 +657,86 @@ export default function PlayerScreen() {
     year,
   ]);
 
+  const holdOfflineHandoff = useCallback((sessionId: string, origin: OfflineEpisodeEnd, successorAssetId: string) => {
+    if (currentIdentityRef.current !== playbackIdentity || offlineRouteRef.current !== origin.assetId ||
+      handledOfflineSession.current === sessionId || !navigation.isFocused()) return false;
+    handledOfflineSession.current = sessionId;
+    stopWatchingOfflineReturn.current?.();
+    let interrupted = false;
+    let notify: (() => void) | undefined;
+    const interrupt = () => {
+      interrupted = true;
+      notify?.();
+    };
+    const stopWatchingApp = watchOfflinePlaybackInterruption(interrupt);
+    const stopWatchingNavigation = navigation.addListener('blur', interrupt);
+    const stopWatching = () => {
+      notify = undefined;
+      stopWatchingApp();
+      stopWatchingNavigation();
+    };
+    stopWatchingOfflineReturn.current = stopWatching;
+    setOfflineHandoff({
+      sessionId,
+      origin,
+      successorAssetId,
+      observeInterruption: (listener) => {
+        notify = listener;
+        if (interrupted) listener();
+        return stopWatching;
+      },
+    });
+    return true;
+  }, [navigation, playbackIdentity]);
+
+  const playOfflineSuccessor = useCallback((handoff: OfflineHandoff, next: OfflineEpisodeSuccessor) => {
+    const { origin, sessionId, successorAssetId } = handoff;
+    if (handledOfflineSession.current !== sessionId || next.assetId !== successorAssetId) return false;
+    if (!isPlayerForeground() || !navigation.isFocused()
+      || offlineRouteRef.current !== origin.assetId
+      || currentIdentityRef.current !== `tv:${origin.id}:s${origin.season}:e${origin.episode}`) return false;
+    const { entry, assetId, title: episodeName } = next;
+    const launch = prepareOfflineUpNextLaunch({
+      originSessionId: sessionId,
+      assetId,
+      playbackIdentity: `tv:${origin.id}:s${origin.season}:e${origin.episode + 1}`,
+      getCurrentRoute: getCurrentPlayerRoute,
+      subscribeToNavigation: (listener) => navigationContainer.addListener('state', listener),
+    });
+    if (!launch) return false;
+    try {
+      router.replace({
+        pathname: '/player/[id]',
+        params: {
+          id: String(entry.media.id),
+          type: 'tv',
+          title: episodeName,
+          episodeTitle: episodeName,
+          seriesTitle: entry.seriesTitle || entry.media.seriesTitle || entry.media.title,
+          season: origin.season,
+          episode: origin.episode + 1,
+          year: entry.media.year ?? undefined,
+          posterPath: entry.posterPath || entry.media.posterPath || undefined,
+          backdropPath: entry.backdropPath || entry.media.backdropPath || undefined,
+          isOffline: 'true',
+          offlineAssetId: assetId,
+          offlineUpNext: launch.token,
+        },
+      });
+      return true;
+    } catch (error) {
+      launch.release();
+      throw error;
+    }
+  }, [getCurrentPlayerRoute, isPlayerForeground, navigation, navigationContainer, router]);
+
+  const exitOfflineUpNext = useCallback(async () => {
+    const routeKey = getCurrentPlayerRoute()?.key;
+    if (!routeKey || !navigation.isFocused()) return;
+    await releaseOrientation();
+    if (navigation.isFocused() && getCurrentPlayerRoute()?.key === routeKey) router.back();
+  }, [getCurrentPlayerRoute, navigation, releaseOrientation, router]);
+
   const commonProps = {
     title,
     seriesTitle,
@@ -639,13 +770,24 @@ export default function PlayerScreen() {
   const surface = episodeTransition || waitingExternalIdentity || readyPlaybackIdentity !== playbackIdentity || anime.phase === 'checking' ? (
     <PlayerStateOverlay state="preparing" onBack={exitPlayer} />
   ) : initialChoicePending ? null : offlineRequested ? (
-    offlineAssetId && offlineSource ? (
+    offlineHandoff && offlineHandoff.origin.assetId === offlineAssetId && offlineHandoff.origin.id === id
+      && offlineHandoff.origin.season === resolvedSeason && offlineHandoff.origin.episode === resolvedEpisode ? (
+      <OfflineUpNext
+        key={offlineHandoff.sessionId}
+        handoff={offlineHandoff}
+        isPlayerForeground={isPlayerForeground}
+        onPlay={playOfflineSuccessor}
+        onExit={exitOfflineUpNext}
+      />
+    ) : offlineAssetId && offlineSource?.assetId === offlineAssetId ? (
       offlineSource.sourceKind === 'file' ? (
         <OrionFinalizedPlayerActivitySurface
           key={`orion-finalized-activity-${offlineAssetId}-${offlineResolutionAttempt}`}
           assetId={offlineAssetId}
           {...commonProps}
           sourceId="local"
+          onOfflineHandoff={holdOfflineHandoff}
+          authorizeAutomaticLaunch={continuingOffline ? authorizeAutomaticOfflineLaunch : undefined}
         />
       ) : (
         <OrionOfflinePlayerSurface
@@ -659,7 +801,7 @@ export default function PlayerScreen() {
       <OfflinePlaybackPreparationSurface
         error={offlineError}
         onBack={exitPlayer}
-        onRetry={offlineAssetId ? () => setOfflineResolutionAttempt((attempt) => attempt + 1) : undefined}
+        onRetry={offlineAssetId && !continuingOffline ? () => setOfflineResolutionAttempt((attempt) => attempt + 1) : undefined}
       />
     )
   ) : (

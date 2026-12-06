@@ -64,9 +64,9 @@ test('P10.6-A2 carries active Orion theme presentation tokens across the asset-I
   assert.match(activity, /EXTRA_THEME_SURFACE/);
   assert.match(activity, /EXTRA_REDUCED_MOTION/);
   assert.match(activity, /setTextColor\(contentTextColor\)/);
-  assert.match(activity, /setTextColor\(if \(selected\) onAccentColor else contentTextColor\)/);
-  assert.match(activity, /alphaColor\(accentColor, 48\)/);
-  assert.match(activity, /alphaColor\(accentColor, 154\)/);
+  assert.match(activity, /if \(option\.selected\) panelSelectionColor\(\)/);
+  assert.match(activity, /val tint = mixColor\(panelFillColor, accentColor, 0\.2f\)/);
+  assert.match(activity, /if \(contrast\(contentTextColor, tint\) >= 4\.5\) tint else panelFillColor/);
   assert.match(activity, /cinematicChromeScrim\(top = true\)/);
   assert.match(activity, /cinematicChromeScrim\(top = false\)/);
   assert.match(activity, /alphaColor\(chromeFillColor, 188\)/);
@@ -78,7 +78,7 @@ test('P10.6-A2 keeps watching-first chrome while P10.7 waits for confirmed seek 
 
   assert.match(activity, /CHROME_AUTO_HIDE_MS = 2_800L/);
   assert.match(activity, /CHROME_FADE_MS = 180L/);
-  assert.match(activity, /private val hideChromeRunnable = Runnable \{ hideChrome\(\) \}/);
+  assert.match(activity, /private val hideChromeRunnable = Runnable \{\s*if \(!accessibilityManager\.isTouchExplorationEnabled\) hideChrome\(\)/);
   assert.match(activity, /private fun showChrome\(autoHide: Boolean = true\)/);
   assert.match(activity, /private fun hideChrome\(\)/);
   assert.match(activity, /private fun shouldAutoHideChrome\(\): Boolean/);
@@ -88,20 +88,25 @@ test('P10.6-A2 keeps watching-first chrome while P10.7 waits for confirmed seek 
 
   const seekListener = activity.slice(
     activity.indexOf('setOnSeekBarChangeListener'),
-    activity.indexOf('bottom.addView(seekBar'),
+    activity.indexOf('positionView = timeLabel()'),
+  );
+  const commit = activity.slice(
+    activity.indexOf('private fun commitTimelineSeek('),
+    activity.indexOf('private fun updateTimeLabels('),
   );
   assert.match(seekListener, /seekingByUser = true[\s\S]*showChrome\(autoHide = false\)/);
   assert.match(seekListener, /val player = mediaPlayer \?: return/);
-  assert.match(seekListener, /OrionMediaPlayerSeekPolicy\.targetMs/);
-  assert.match(seekListener, /val playWhenSettled = pendingSeek\?\.playWhenSettled/);
-  assert.match(seekListener, /player\.isPlaying/);
-  assert.match(seekListener, /requestSeek\(player, target, playWhenSettled = playWhenSettled\)/);
+  assert.match(seekListener, /commitTimelineSeek\(player, duration, seekBar\?\.progress \?: 0\)/);
+  assert.match(commit, /OrionMediaPlayerSeekPolicy\.targetMs/);
+  assert.match(commit, /val playWhenSettled = pendingSeek\?\.playWhenSettled/);
+  assert.match(commit, /player\.isPlaying/);
+  assert.match(commit, /requestSeek\(player, target, playWhenSettled = playWhenSettled\)/);
   assert.doesNotMatch(seekListener, /seekingByUser = false/);
   assert.match(activity, /setOnSeekCompleteListener[\s\S]{0,150}handleSeekComplete/);
 
   const playControl = activity.slice(
-    activity.indexOf('playPauseView = button("Play", primary = true)'),
-    activity.indexOf('positionView = TextView'),
+    activity.indexOf('playPauseView = button("")'),
+    activity.indexOf('forwardView = button("")'),
   );
   assert.match(playControl, /player\.pause\(\)[\s\S]*showChrome\(autoHide = false\)/);
   assert.match(playControl, /player\.start\(\)[\s\S]*showChrome\(\)/);

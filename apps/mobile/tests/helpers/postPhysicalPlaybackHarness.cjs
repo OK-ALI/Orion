@@ -36,9 +36,11 @@ function playbackFixture(initialRoute, storage, animeOverrides = {}, fetchOverri
     return { imdb_id: null };
   } };
   const sources = loader()('packages/shared/src/sources/registry.ts');
-  const loadPlayer = loader({ react: player.react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { View: 'View' },
+  const playerNav = { isFocused: () => true, addListener: () => () => {} };
+  const playerRouter = { back() {}, replace: value => navigation.push(value) };
+  const loadPlayer = loader({ react: { ...player.react, useLayoutEffect: player.react.useEffect }, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { View: 'View' },
     '@orion/shared/sources': { ...sources, getSourceUrl: (...args) => { const url = sources.getSourceUrl(...args); urlBuilds.push(url); return url; } },
-    'expo-router': { useLocalSearchParams: () => route, useRouter: () => ({ back() {}, replace: value => navigation.push(value) }) },
+    'expo-router': { useLocalSearchParams: () => route, useRouter: () => playerRouter, useNavigation: () => playerNav, useNavigationContainerRef: () => playerNav },
     '@orion/shared/api': api, '../../context/LibraryContext': { useLibraryPlaybackActions: () => library.library },
     '../../services/sourceHealth': { getMobileSourceHealth: () => null, getMobileSourceHealthV2: () => null, hydrateMobileSourceHealth() {} },
     '../../services/mobileDiagnostics': diagnosticMock,
@@ -46,11 +48,12 @@ function playbackFixture(initialRoute, storage, animeOverrides = {}, fetchOverri
     './useAnimeSource': { useAnimeSource: () => general }, './animeSourceAffinity': { clearAnimeFlowChoice() {} },
     './OrionFinalizedPlayerActivitySurface': { OrionFinalizedPlayerActivitySurface: 'FinalizedPlayer' },
     './OrionOfflinePlayerSurface': { OrionOfflinePlayerSurface: 'OfflinePlayer' },
-    '../downloads/nativeDownloadEngine': { classifyNativeOfflinePlaybackV1: async () => ({ sourceKind: 'file' }) },
+    '../downloads/nativeDownloadEngine': { classifyNativeOfflinePlaybackV1: async assetId => ({ assetId, sourceKind: 'file' }) },
     './ResumePlaybackPrompt': { ResumePlaybackPrompt: 'ResumePlaybackPrompt' },
     '../downloads/downloadCandidateCapture': { getMobileDownloadSourceResolutionIntentV1: () => null },
     './MobilePlayerController': { MobilePlayerControllerProvider: 'Controller', useMobilePlayerController: () => controller },
     './NextEpisodePrompt': { NextEpisodePrompt: 'NextEpisodePrompt' },
+    './OfflineUpNext': { OfflineUpNext: 'OfflineUpNext' },
     '../../components/player/PlayerStateOverlay': { PlayerStateOverlay: 'PlayerStateOverlay' },
     './usePlayerOrientation': { usePlayerOrientation: () => ({ isLandscape: true, toggleOrientation() {}, releaseOrientation: async () => {}, ...orientationOverrides }) } });
   player.start(loadPlayer('apps/mobile/src/features/playback/PlayerScreen.tsx').default, {});

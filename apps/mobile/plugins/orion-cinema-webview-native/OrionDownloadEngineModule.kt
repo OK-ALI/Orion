@@ -20,6 +20,9 @@ class OrionDownloadEngineModule(
 ) : ReactContextBaseJavaModule(reactContext) {
   private var storagePromise: Promise? = null
   private var playerPromise: Promise? = null
+  private var playerSessionId: String? = null
+  private var playerRequestCode: Int? = null
+  private var playerRequestSequence = 0
   private val ioExecutor = Executors.newSingleThreadExecutor()
   // User playback/open actions must not wait behind periodic whole-library
   // integrity maintenance queued on the download executor.
@@ -27,16 +30,27 @@ class OrionDownloadEngineModule(
   private val snapshotListener: (JSONObject) -> Unit = { snapshot -> emitSnapshot(snapshot) }
   private val activityListener: ActivityEventListener = object : BaseActivityEventListener() {
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
-      if (requestCode == REQUEST_ORION_PLAYER) {
+      if (requestCode == playerRequestCode) {
+        val expectedSession = playerSessionId ?: return
+        val returnedSession = data?.getStringExtra(OrionPlayerActivity.RESULT_PLAYBACK_SESSION_ID)
+        if (returnedSession != expectedSession && (returnedSession != null || resultCode == Activity.RESULT_OK)) return
         val promise = playerPromise
         playerPromise = null
+        playerSessionId = null
+        playerRequestCode = null
         OrionPlayerActivity.setProgressListener(null)
         if (promise == null) return
         val result = Arguments.createMap().apply {
           putBoolean("ok", resultCode == Activity.RESULT_OK)
+          putString("playbackSessionId", expectedSession)
+          if (resultCode == Activity.RESULT_OK) {
+            data?.getStringExtra(OrionPlayerActivity.RESULT_UP_NEXT_ASSET_ID)?.let { putString("upNextAssetId", it) }
+          }
           putDouble("currentTime", (data?.getLongExtra(OrionPlayerActivity.RESULT_POSITION_MS, 0L) ?: 0L) / 1_000.0)
           putDouble("duration", (data?.getLongExtra(OrionPlayerActivity.RESULT_DURATION_MS, 0L) ?: 0L) / 1_000.0)
           putBoolean("completed", data?.getBooleanExtra(OrionPlayerActivity.RESULT_COMPLETED, false) == true)
+          putBoolean("naturalCompletion", resultCode == Activity.RESULT_OK &&
+            data?.getBooleanExtra(OrionPlayerActivity.RESULT_NATURAL_COMPLETION, false) == true)
           putString("presentation", data?.getStringExtra(OrionPlayerActivity.RESULT_PRESENTATION)?.takeIf { it in setOf("fit", "fill", "stretch") } ?: "fit")
           data?.getStringExtra(OrionPlayerActivity.RESULT_CODE)?.takeIf { it.isNotBlank() }?.let { putString("code", it) }
           data?.getStringExtra(OrionPlayerActivity.RESULT_MESSAGE)?.takeIf { it.isNotBlank() }?.let { putString("message", it) }
@@ -104,7 +118,8 @@ class OrionDownloadEngineModule(
       }
       val jobId = job.optString("jobId").trim()
       val candidateId = job.optString("candidateId").trim()
-      val transfer = OrionDownloadTransferRuntime.bind(candidateId, jobId)
+      val requestedQuality = job.optString("requestedQuality", "")
+      val transfer = OrionDownloadTransferRuntime.bind(candidateId, jobId, requestedQuality)
       if (transfer == null) {
         promise.reject("DOWNLOAD_SOURCE_REFRESH_REQUIRED", "The active playback source is no longer available. Open the player and try again.")
         return
@@ -478,11 +493,17 @@ class OrionDownloadEngineModule(
     themeElevated: String?,
     themeBorder: String?,
     reducedMotion: Boolean,
+    playbackSessionId: String,
+    upNext: String?,
     promise: Promise,
   ) {
     val clean = assetId.trim()
     if (!clean.matches(Regex("^[A-Za-z0-9._:-]{1,140}$"))) {
       promise.reject("ORION_PLAYER_ASSET_INVALID", "Offline download identity is invalid.")
+      return
+    }
+    if (!playbackSessionId.matches(Regex("^offline-player-[a-z0-9]+-[a-z0-9]+$"))) {
+      promise.reject("ORION_PLAYER_SESSION_INVALID", "Offline playback session is invalid.")
       return
     }
     if (!initialPositionSeconds.isFinite() || initialPositionSeconds < 0.0) {
@@ -544,8 +565,14 @@ class OrionDownloadEngineModule(
       .trim()
       .take(160)
     playerPromise = promise
+    playerSessionId = playbackSessionId
+    val requestCode = REQUEST_ORION_PLAYER + playerRequestSequence
+    playerRequestSequence = (playerRequestSequence + 1) % 1024
+    playerRequestCode = requestCode
     OrionPlayerActivity.setProgressListener { progress ->
-      if (playerPromise != null && progress.assetId == clean) emitPlayerProgress(progress)
+      if (playerSessionId == playbackSessionId && progress.playbackSessionId == playbackSessionId && progress.assetId == clean) {
+        emitPlayerProgress(progress)
+      }
     }
     try {
       activity.startActivityForResult(
@@ -564,11 +591,15 @@ class OrionDownloadEngineModule(
           safeThemeElevated,
           safeThemeBorder,
           reducedMotion,
+          playbackSessionId,
+          upNext?.takeIf { it.length <= 1500 },
         ),
-        REQUEST_ORION_PLAYER,
+        requestCode,
       )
     } catch (_: Throwable) {
       playerPromise = null
+      playerSessionId = null
+      playerRequestCode = null
       OrionPlayerActivity.setProgressListener(null)
       promise.reject("ORION_PLAYER_LAUNCH_FAILED", "Orion could not open its native player.")
     }
@@ -615,6 +646,19 @@ class OrionDownloadEngineModule(
         })
       } catch (_: Throwable) {
         promise.reject("OFFLINE_PLAYBACK_CLASSIFY_FAILED", "Orion could not classify this offline download.")
+      }
+    }
+  }
+
+  @ReactMethod
+  fun verifyFinalizedOfflinePlayback(assetId: String, promise: Promise) {
+    playbackExecutor.execute {
+      try {
+        val clean = assetId.trim()
+        val resolution = OrionDownloadArtifactManager.resolveFinalizedPlayerAsset(reactContext, clean)
+        promise.resolve(resolution.asset?.assetId == clean)
+      } catch (_: Throwable) {
+        promise.resolve(false)
       }
     }
   }
@@ -675,6 +719,8 @@ class OrionDownloadEngineModule(
     reactContext.removeActivityEventListener(activityListener)
     storagePromise = null
     playerPromise = null
+    playerSessionId = null
+    playerRequestCode = null
     OrionPlayerActivity.setProgressListener(null)
     ioExecutor.shutdownNow()
     playbackExecutor.shutdownNow()
@@ -694,6 +740,7 @@ class OrionDownloadEngineModule(
     if (!reactContext.hasActiveReactInstance()) return
     val event = Arguments.createMap().apply {
       putString("assetId", progress.assetId)
+      putString("playbackSessionId", progress.playbackSessionId)
       putString("state", progress.state)
       putBoolean("playing", progress.playing)
       putDouble("currentTime", progress.positionMs.coerceAtLeast(0L) / 1_000.0)

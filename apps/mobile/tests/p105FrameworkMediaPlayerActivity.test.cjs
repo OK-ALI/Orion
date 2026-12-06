@@ -95,7 +95,7 @@ test('offline route preflight is classification-only and cannot expose finalized
 
   const nativeMethod = module.slice(
     module.indexOf('fun classifyOfflinePlayback('),
-    module.indexOf('fun chooseDeviceStorageTarget('),
+    module.indexOf('fun verifyFinalizedOfflinePlayback('),
   );
   assert.match(nativeMethod, /classifyOfflinePlaybackRoute\(clean\)/);
   assert.match(nativeMethod, /putString\("sourceKind"/);
@@ -104,7 +104,7 @@ test('offline route preflight is classification-only and cannot expose finalized
 
   const jsMethod = bridge.slice(
     bridge.indexOf('export async function classifyNativeOfflinePlaybackV1'),
-    bridge.indexOf('export interface NativeOfflineSubtitleV1'),
+    bridge.indexOf('export async function verifyNativeFinalizedOfflinePlaybackV1'),
   );
   assert.match(jsMethod, /module\.classifyOfflinePlayback\(clean\)/);
   assert.match(jsMethod, /sourceKind/);

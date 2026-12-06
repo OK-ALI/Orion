@@ -52,8 +52,13 @@ export async function startMobileDownloadFromSelectionV1(input: StartMobileDownl
     throw new Error('Choose a writable Orion Library storage folder before starting this download.');
   }
 
-  const selectedSubtitleAssetIds = [...new Set(input.selectedSubtitleAssetIds || [])].slice(0, 2);
+  const configuredLimit = preferences.maximumSubtitlesPerDownload;
+  const subtitleLimit = configuredLimit === 0 || configuredLimit === 1 ? configuredLimit : 2;
+  const selectedSubtitleAssetIds = [...new Set(input.selectedSubtitleAssetIds || [])].slice(0, subtitleLimit);
   const subtitleSources = resolveMobileDownloadSubtitleSourcesForNativeV1(selectedSubtitleAssetIds);
+  if (subtitleSources.length !== selectedSubtitleAssetIds.length) {
+    throw new Error('A selected subtitle is no longer available. Choose subtitles again or clear the selection to continue.');
+  }
   const now = Date.now();
   const job: MobileDownloadJobV1 = {
     schemaVersion: 1,

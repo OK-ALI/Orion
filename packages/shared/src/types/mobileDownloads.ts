@@ -8,6 +8,7 @@ export type MobileDownloadProtectionV1 = 'clear' | 'unknown' | 'protected';
 export type MobileDownloadExpiryV1 = 'stable' | 'session' | 'time-bounded' | 'expired' | 'unknown';
 export type MobileDownloadQualityV1 = 'best' | '1080p' | '720p' | '480p';
 export type MobileDownloadSubtitlePreferenceV1 = 'preferred' | 'none';
+export type MobileDownloadSubtitleLimitV1 = 0 | 1 | 2;
 export type MobileDownloadFinalizationStageV1 =
   | 'preparing'
   | 'remuxing'
@@ -27,6 +28,41 @@ export type MobileDownloadPreflightStateV1 =
 export type MobileDownloadReachabilityV1 = 'reachable' | 'unreachable' | 'unknown';
 export type MobileDownloadStorageRequirementV1 = 'known' | 'unknown';
 
+export type MobileDownloadHlsAudioV1 = 'separate-probed' | 'multiplexed' | 'audio-only' | 'unknown' | 'missing';
+export type MobileDownloadHlsCompanionV1 = 'none' | 'unverified' | 'reachable' | 'unavailable';
+
+export interface MobileDownloadHlsVariantRelationshipV1 {
+  playlistId: string;
+  variantId?: string;
+  height?: number;
+  audioGroupId?: string;
+  requiresAudioCompanion?: boolean;
+}
+
+export interface MobileDownloadHlsVariantV1 extends MobileDownloadHlsVariantRelationshipV1 {
+  audio: MobileDownloadHlsAudioV1;
+  audioCompanion?: MobileDownloadHlsCompanionV1;
+  audioRenditionId?: string;
+  audioDeclarationId?: string;
+  defaultAudio?: boolean;
+}
+
+export interface MobileDownloadHlsAudioRenditionV1 {
+  renditionId: string;
+  playlistId: string;
+  audioGroupId: string;
+}
+
+export type MobileDownloadHlsEvidenceV1 =
+  | { kind: 'media'; playlistId: string; capturedPlaylistId?: string; audio: MobileDownloadHlsAudioV1 }
+  | {
+    kind: 'master';
+    playlistId: string;
+    variants: readonly MobileDownloadHlsVariantRelationshipV1[];
+    audioRenditions?: readonly MobileDownloadHlsAudioRenditionV1[];
+    qualities: Partial<Record<MobileDownloadQualityV1, MobileDownloadHlsVariantV1>>;
+  };
+
 export interface MobileDownloadCandidatePreflightV1 {
   schemaVersion: 1;
   candidateId: string;
@@ -43,6 +79,7 @@ export interface MobileDownloadCandidatePreflightV1 {
   reasonCode: string | null;
   reason: string | null;
   checkedAt: number;
+  hlsEvidence?: MobileDownloadHlsEvidenceV1;
 }
 
 export type MobileDownloadJobStateV1 =
@@ -272,4 +309,6 @@ export interface MobileDownloadPreferencesV1 {
   deviceStorageTarget: MobileDownloadStorageTargetV1 | null;
   preferredQuality: MobileDownloadQualityV1;
   subtitlePreference: MobileDownloadSubtitlePreferenceV1;
+  /** Applies only when creating a new download. */
+  maximumSubtitlesPerDownload: MobileDownloadSubtitleLimitV1;
 }

@@ -10,16 +10,18 @@ test('P10.6-A1 gives the finalized offline player a bounded Orion identity HUD',
   const activity = read('plugins', 'orion-cinema-webview-native', 'OrionPlayerActivity.kt');
 
   assert.match(activity, /private var accentColor = Color\.rgb\(229, 9, 20\)/);
-  assert.match(activity, /text = "ORION OFFLINE"/);
+  assert.match(activity, /offlineBadge = chromeLabel\("Offline", 12f\)/);
   assert.match(activity, /contentDescription = "Orion offline playback"/);
-  assert.match(activity, /progressTintList = ColorStateList\.valueOf\(accentColor\)/);
-  assert.match(activity, /thumbTintList = ColorStateList\.valueOf\(accentColor\)/);
-  assert.match(activity, /button\("Play", primary = true\)/);
+  assert.match(activity, /chromeAccentColor = readableTint\(accentColor, chromeTextColor, dockOverBlack, dockOverWhite, 3\.0\)/);
+  assert.match(activity, /ClipDrawable\(filledShape\(chromeAccentColor, 3\)/);
+  assert.match(activity, /thumb = roundedBackground\(chromeTextColor, alphaColor\(chromeFillColor, 255\), 7\)/);
+  assert.match(activity, /playPauseView = button\(""\)[\s\S]*?foreground = glyph\(Glyph\.PLAY, 27, tint\)[\s\S]*?contentDescription = "Play"/);
   assert.match(activity, /roundedBackground\(/);
   assert.match(activity, /compactSubtitleLabel/);
   assert.match(activity, /"CC EN"/);
   assert.match(activity, /"CC UR"/);
-  assert.match(activity, /"CC Off"/);
+  assert.match(activity, /val subtitleLabel = selectedSubtitleLabel\(\)\?\.let\(::compactSubtitleLabel\)\?\.removePrefix\("CC "\) \?: "Off"/);
+  assert.match(activity, /DockAction\(subtitleButton, Glyph\.CAPTIONS, subtitleLabel, selectedSubtitleIndex >= 0\)/);
   assert.doesNotMatch(
     activity,
     /subtitleButton\.text = subtitleTracks\.getOrNull\(selectedSubtitleIndex\)\?\.label/,

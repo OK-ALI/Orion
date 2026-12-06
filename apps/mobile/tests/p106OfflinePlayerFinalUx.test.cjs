@@ -60,29 +60,52 @@ test('P10.6-A3 completes theme-aware native player presentation across the six O
   assert.match(activity, /setTextColor\(chromeTextColor\)/);
   assert.match(activity, /setTextColor\(contentTextColor\)/);
   assert.match(activity, /setTextColor\(secondaryTextColor\)/);
-  assert.match(activity, /alphaColor\(accentColor, 48\)/);
-  assert.match(activity, /alphaColor\(accentColor, 154\)/);
-  assert.match(activity, /alphaColor\(panelFillColor, 108\)/);
-  assert.match(activity, /alphaColor\(contentTextColor, 36\)/);
+  assert.match(activity, /chromeAccentColor = readableTint\(accentColor, chromeTextColor, dockOverBlack, dockOverWhite, 3\.0\)/);
+  assert.match(activity, /val tint = contrastTextColor\(accentColor\)\s*foreground = glyph\(Glyph\.PLAY, 27, tint\)/);
+  assert.match(activity, /background = buttonBackground\(accentColor, tint, 28\)/);
+  assert.match(activity, /private fun dockActionScrim\(\): GradientDrawable = GradientDrawable\(\s*GradientDrawable\.Orientation\.TOP_BOTTOM,\s*intArrayOf\(\s*alphaColor\(chromeFillColor, 160\),\s*alphaColor\(chromeFillColor, 188\),\s*alphaColor\(chromeFillColor, 206\),/);
+  assert.match(activity, /background = roundedBackground\(panelFillColor, borderColor, 16\)/);
   assert.match(activity, /cinematicChromeScrim\(top = true\)/);
   assert.match(activity, /cinematicChromeScrim\(top = false\)/);
-  assert.match(activity, /setTextColor\(if \(selected\) onAccentColor else contentTextColor\)/);
-  assert.doesNotMatch(activity, /setTextColor\(if \(primary\) onAccentColor else contentTextColor\)/);
+  assert.match(activity, /if \(option\.selected\) panelSelectionColor\(\)/);
+  assert.match(activity, /if \(contrast\(contentTextColor, tint\) >= 4\.5\) tint else panelFillColor/);
   assert.doesNotMatch(activity, /setBackgroundColor\(chromeFillColor\)/);
-  assert.match(activity, /progressBackgroundTintList = ColorStateList\.valueOf\(alphaColor\(chromeTextColor, 85\)\)/);
-  assert.match(activity, /private var subtitleBackground = "medium"/);
+  assert.match(activity, /timelineTrackColor = readableTint\(chromeFillColor, chromeTextColor, dockOverBlack, dockOverWhite, 3\.0\)/);
+  assert.match(activity, /private var subtitleBackground = "off"/);
+  assert.match(activity, /"off" to "Off",\s*"low" to "Low",\s*"medium" to "Medium",\s*"high" to "High"/);
   assert.match(activity, /private fun applySubtitleAppearance\(\)/);
   assert.match(activity, /val backgroundAlpha = when \(subtitleBackground\)/);
   assert.match(activity, /"low" -> 126/);
   assert.match(activity, /"high" -> 238/);
-  assert.match(activity, /else -> 188/);
-  assert.match(activity, /subtitleView\.background = roundedBackground\(\s*alphaColor\(panelFillColor, backgroundAlpha\),\s*borderColor,/);
+  assert.match(activity, /"medium" -> 188/);
+  assert.match(activity, /else -> 0/);
+  assert.match(activity, /private var subtitleShadow = SubtitleShadow\.SOFT/);
+  assert.match(activity, /SOFT\("Soft", 2\)/);
+  assert.match(activity, /subtitleView\.setShadowLayer\(\s*dp\(subtitleShadow\.radiusDp\)\.toFloat\(\),/);
+  assert.match(activity, /subtitleView\.background = if \(backgroundAlpha == 0\) null else roundedBackground\(\s*alphaColor\(panelFillColor, backgroundAlpha\),\s*borderColor,/);
 
   assert.match(overlay, /backgroundColor: theme\.elevated/);
   assert.match(overlay, /borderColor: theme\.border/);
   assert.match(overlay, /color=\{theme\.accent\}/);
   assert.match(overlay, /color: theme\.text/);
   assert.match(overlay, /color: theme\.textSecondary/);
+});
+
+test('Orion Cinema applies subtitle color and shadow through the existing appearance selectors', () => {
+  const activity = read('plugins', 'orion-cinema-webview-native', 'OrionPlayerActivity.kt');
+  assert.match(activity, /"color" -> pushPanel\(PlayerPanel\.SUBTITLE_COLOR, value\)/);
+  assert.match(activity, /"shadow" -> pushPanel\(PlayerPanel\.SUBTITLE_SHADOW, value\)/);
+  assert.match(activity, /PlayerPanel\.SUBTITLE_COLOR -> showSubtitleColorSelector\(\)/);
+  assert.match(activity, /PlayerPanel\.SUBTITLE_SHADOW -> showSubtitleShadowSelector\(\)/);
+  assert.match(activity, /AUTOMATIC\("Automatic", null\)/);
+  assert.match(activity, /WHITE\("White", Color\.WHITE\)/);
+  assert.match(activity, /WARM_YELLOW\("Warm yellow", Color\.rgb/);
+  assert.match(activity, /LIGHT_CYAN\("Light cyan", Color\.rgb/);
+  assert.match(activity, /OFF\("Off", 0\),\s*SOFT\("Soft", 2\),\s*STRONG\("Strong", 4\)/);
+  assert.match(activity, /subtitleTextColor = SubtitleTextColor\.entries\.firstOrNull \{ it\.name == value \} \?: return@showChoicePanel\s*applySubtitleAppearance\(\)/);
+  assert.match(activity, /subtitleShadow = SubtitleShadow\.entries\.firstOrNull \{ it\.name == value \} \?: return@showChoicePanel\s*applySubtitleAppearance\(\)/);
+  assert.match(activity, /val textColor = subtitleTextColor\.color\s*\?: if \(backgroundAlpha == 0\) Color\.WHITE else contrastTextColor\(panelFillColor\)/);
+  assert.match(activity, /subtitleView\.background = if \(backgroundAlpha == 0\) null/);
 });
 
 test('P10.6-A3 replaces blind subtitle and sizing cycling with explicit accessible selectors', () => {
@@ -95,24 +118,24 @@ test('P10.6-A3 replaces blind subtitle and sizing cycling with explicit accessib
   );
 
   const presentationControl = buildUi.slice(
-    buildUi.indexOf('presentationView = button("Fit")'),
-    buildUi.indexOf('subtitleButton = button("CC Off")'),
+    buildUi.indexOf('presentationView = dockButton()'),
+    buildUi.indexOf('subtitleButton = dockButton()'),
   );
-  assert.match(presentationControl, /setOnClickListener \{ showPresentationSelector\(\) \}/);
+  assert.match(presentationControl, /setOnClickListener \{ openPanel\(PlayerPanel\.FIT, this\) \}/);
   assert.doesNotMatch(presentationControl, /presentation = when \(presentation\)/);
 
   const subtitleControl = buildUi.slice(
-    buildUi.indexOf('subtitleButton = button("CC Off")'),
-    buildUi.indexOf('controls\.addView\(playPauseView'),
+    buildUi.indexOf('subtitleButton = dockButton()'),
+    buildUi.indexOf('lockView = dockButton()'),
   );
-  assert.match(subtitleControl, /showSubtitleSelector\(\)/);
+  assert.match(subtitleControl, /openPanel\(PlayerPanel\.SUBTITLES, this\)/);
   assert.doesNotMatch(subtitleControl, /selectedSubtitleIndex = if \(selectedSubtitleIndex/);
 
-  assert.match(activity, /private fun showPresentationSelector\(\)/);
+  assert.match(activity, /private fun showPresentationSelector\(focusKey: String\?\)/);
   assert.match(activity, /"fit" to "Fit"/);
   assert.match(activity, /"fill" to "Fill"/);
   assert.match(activity, /"stretch" to "Stretch"/);
-  assert.match(activity, /private fun showSubtitleSelector\(\)/);
+  assert.match(activity, /private fun showSubtitleSelector\(focusKey: String\?\)/);
   assert.match(activity, /mutableListOf\("-1" to "Off"\)/);
   assert.match(activity, /friendlySubtitleLabel/);
   assert.match(activity, /"english" -> "CC EN"/);
@@ -120,7 +143,7 @@ test('P10.6-A3 replaces blind subtitle and sizing cycling with explicit accessib
   assert.match(activity, /"korean" -> "CC KO"/);
   assert.match(activity, /"japanese" -> "CC JA"/);
   assert.match(activity, /"chinese" -> "CC ZH"/);
-  assert.match(activity, /contentDescription = if \(selected\) "\$label, selected" else label/);
+  assert.match(activity, /isSelected = option\.selected[\s\S]*?addLabelGlyph\(this, Glyph\.CHECK, 18, tint\)/);
   assert.doesNotMatch(activity, /announceForAccessibility/);
   assert.match(
     activity,
@@ -132,7 +155,7 @@ test('P10.6-A3 replaces blind subtitle and sizing cycling with explicit accessib
     activity.indexOf('override fun onSurfaceTextureAvailable'),
   );
   assert.match(backPressed, /selectorOverlay\.visibility == View\.VISIBLE/);
-  assert.match(backPressed, /dismissChoicePanel\(\)/);
+  assert.match(backPressed, /returnFromPanel\(\)/);
 
   assert.match(
     preferences,
@@ -155,8 +178,8 @@ test('P10.6-A3 makes the native landscape layout cutout-aware without touching p
   assert.match(activity, /safeInsetBottom/);
   assert.match(activity, /subtitleView\.maxWidth/);
   assert.match(activity, /ellipsize = TextUtils\.TruncateAt\.END/);
-  assert.match(activity, /leftMargin = dp\(32\) \+ safeInsetLeft/);
-  assert.match(activity, /rightMargin = dp\(32\) \+ safeInsetRight/);
+  assert.match(activity, /leftMargin = safeInsetLeft \+ dp\(12\)/);
+  assert.match(activity, /rightMargin = safeInsetRight \+ dp\(12\)/);
 
   assert.match(activity, /val player = MediaPlayer\(\)/);
   assert.match(activity, /TextureView\(this\)/);
@@ -182,13 +205,18 @@ test('P10.6-A3 preserves seek, subtitle parsing, result bridge and asset-id-only
 
   const seekListener = activity.slice(
     activity.indexOf('setOnSeekBarChangeListener'),
-    activity.indexOf('bottom.addView(seekBar'),
+    activity.indexOf('positionView = timeLabel()'),
+  );
+  const commit = activity.slice(
+    activity.indexOf('private fun commitTimelineSeek('),
+    activity.indexOf('private fun updateTimeLabels('),
   );
   assert.match(seekListener, /val player = mediaPlayer \?: return/);
-  assert.match(seekListener, /OrionMediaPlayerSeekPolicy\.targetMs\(duration, seekBar\?\.progress \?: 0\)/);
-  assert.match(seekListener, /val playWhenSettled = pendingSeek\?\.playWhenSettled/);
-  assert.match(seekListener, /player\.isPlaying/);
-  assert.match(seekListener, /requestSeek\(player, target, playWhenSettled = playWhenSettled\)/);
+  assert.match(seekListener, /commitTimelineSeek\(player, duration, seekBar\?\.progress \?: 0\)/);
+  assert.match(commit, /OrionMediaPlayerSeekPolicy\.targetMs\(duration, progress, TIMELINE_PROGRESS_MAX\)/);
+  assert.match(commit, /val playWhenSettled = pendingSeek\?\.playWhenSettled/);
+  assert.match(commit, /player\.isPlaying/);
+  assert.match(commit, /requestSeek\(player, target, playWhenSettled = playWhenSettled\)/);
   assert.match(activity, /MediaPlayer\.SEEK_CLOSEST_SYNC/);
 
   const subtitlePreparation = activity.slice(

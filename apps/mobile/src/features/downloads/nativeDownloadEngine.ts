@@ -67,6 +67,7 @@ interface NativeDownloadEngineModule {
   locateAsset(assetId: string): Promise<unknown>;
   resolveOfflinePlayback(assetId: string): Promise<unknown>;
   classifyOfflinePlayback(assetId: string): Promise<unknown>;
+  verifyFinalizedOfflinePlayback?(assetId: string): Promise<unknown>;
   launchFinalizedPlayer(
     assetId: string,
     initialPositionSeconds: number,
@@ -81,6 +82,8 @@ interface NativeDownloadEngineModule {
     themeElevated: string,
     themeBorder: string,
     reducedMotion: boolean,
+    playbackSessionId: string,
+    upNext: string | null,
   ): Promise<unknown>;
   chooseDeviceStorageTarget(): Promise<{
     ok: boolean;
@@ -384,6 +387,12 @@ export async function classifyNativeOfflinePlaybackV1(assetId: string): Promise<
 }
 
 
+export async function verifyNativeFinalizedOfflinePlaybackV1(assetId: string): Promise<boolean> {
+  const module = nativeModule();
+  if (!module?.verifyFinalizedOfflinePlayback) return false;
+  return await module.verifyFinalizedOfflinePlayback(assetId) === true;
+}
+
 export interface NativeOfflineSubtitleV1 {
   id: string;
   language: string;
@@ -416,6 +425,7 @@ export type NativeFinalizedPlayerStateV1 =
 
 export interface NativeFinalizedPlayerProgressV1 {
   assetId: string;
+  playbackSessionId: string;
   state: NativeFinalizedPlayerStateV1;
   playing: boolean;
   currentTime: number;
@@ -425,11 +435,22 @@ export interface NativeFinalizedPlayerProgressV1 {
   message?: string;
 }
 
+export interface NativeOfflineSuccessorV1 {
+  assetId: string;
+  title: string;
+  season: number;
+  episode: number;
+  artwork: string | null;
+}
+
 export interface NativeFinalizedPlayerResultV1 {
   ok: boolean;
+  playbackSessionId: string;
+  upNextAssetId?: string;
   currentTime: number;
   duration: number | null;
   completed: boolean;
+  naturalCompletion: boolean;
   presentation: NativeFinalizedPlayerPresentationV1;
   code?: string;
   message?: string;
@@ -490,7 +511,9 @@ function normalizeFinalizedPlayerProgressV1(value: unknown): NativeFinalizedPlay
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const assetId = typeof raw.assetId === 'string' ? raw.assetId.trim() : '';
   const state = typeof raw.state === 'string' ? raw.state : '';
-  if (!/^[A-Za-z0-9._:-]{1,140}$/.test(assetId)
+  const playbackSessionId = typeof raw.playbackSessionId === 'string' ? raw.playbackSessionId : '';
+  if (!/^offline-player-[a-z0-9]+-[a-z0-9]+$/.test(playbackSessionId)
+    || !/^[A-Za-z0-9._:-]{1,140}$/.test(assetId)
     || !['preparing', 'buffering', 'playing', 'paused', 'seeking', 'ended', 'failed'].includes(state)) {
     return null;
   }
@@ -499,6 +522,7 @@ function normalizeFinalizedPlayerProgressV1(value: unknown): NativeFinalizedPlay
   const duration = Number.isFinite(durationValue) && durationValue > 0 ? durationValue : null;
   return {
     assetId,
+    playbackSessionId,
     state: state as NativeFinalizedPlayerStateV1,
     playing: raw.playing === true,
     currentTime,
@@ -526,8 +550,12 @@ export async function launchNativeFinalizedPlayerV1({
   title,
   presentation = 'fit',
   theme,
+  playbackSessionId,
+  upNext,
 }: {
   assetId: string;
+  playbackSessionId: string;
+  upNext?: NativeOfflineSuccessorV1 | null;
   initialPositionSeconds?: number;
   title?: string | null;
   presentation?: NativeFinalizedPlayerPresentationV1;
@@ -554,16 +582,22 @@ export async function launchNativeFinalizedPlayerV1({
     safeTheme.elevated,
     safeTheme.border,
     safeTheme.reducedMotion,
+    playbackSessionId,
+    upNext ? JSON.stringify(upNext) : null,
   );
   const result = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   const currentTime = Math.max(0, Number(result.currentTime) || 0);
   const durationValue = Number(result.duration);
   const duration = Number.isFinite(durationValue) && durationValue > 0 ? durationValue : null;
   return {
-    ok: result.ok === true,
+    ok: result.ok === true && result.playbackSessionId === playbackSessionId,
+    playbackSessionId: typeof result.playbackSessionId === 'string' ? result.playbackSessionId : '',
+    ...(typeof result.upNextAssetId === 'string' && /^[A-Za-z0-9._:-]{1,140}$/.test(result.upNextAssetId)
+      ? { upNextAssetId: result.upNextAssetId } : {}),
     currentTime,
     duration,
     completed: result.completed === true,
+    naturalCompletion: result.ok === true && result.completed === true && result.naturalCompletion === true,
     presentation: normalizeFinalizedPlayerPresentationV1(result.presentation),
     ...(typeof result.code === 'string' && result.code.trim() ? { code: result.code.trim().slice(0, 120) } : {}),
     ...(typeof result.message === 'string' && result.message.trim() ? { message: result.message.trim().slice(0, 240) } : {}),

@@ -365,6 +365,7 @@ test('P10.1 download preferences survive module restart and future schemas fail 
     deviceStorageTarget: null,
     preferredQuality: 'best',
     subtitlePreference: 'preferred',
+    maximumSubtitlesPerDownload: 2,
   });
 });
 

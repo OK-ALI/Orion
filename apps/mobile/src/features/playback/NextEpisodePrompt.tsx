@@ -20,10 +20,12 @@ import {
 
 export function NextEpisodePrompt({
   episode,
+  offlineArtworkUri,
   onPlayNow,
   onCancel,
 }: {
   episode: NextEpisodeCandidate;
+  offlineArtworkUri?: string | null;
   onPlayNow: () => void;
   onCancel: () => void;
 }) {
@@ -32,6 +34,7 @@ export function NextEpisodePrompt({
   const landscape = width > height;
   const compactLandscape = landscape && height < 520;
   const [countdown, setCountdown] = useState(NEXT_EPISODE_COUNTDOWN_SECONDS);
+  const [failedLocalArtwork, setFailedLocalArtwork] = useState<string | null>(null);
   const launchedRef = useRef(false);
 
   useEffect(() => {
@@ -51,7 +54,9 @@ export function NextEpisodePrompt({
     launchedRef.current = true;
     onPlayNow();
   };
-  const still = episode.stillPath ? imgUrl(episode.stillPath, 'w500') : null;
+  const still = offlineArtworkUri !== undefined
+    ? (offlineArtworkUri === failedLocalArtwork ? null : offlineArtworkUri)
+    : episode.stillPath ? imgUrl(episode.stillPath, 'w500') : null;
 
   const stillArtwork = (compact = false) => (
     <View
@@ -62,7 +67,12 @@ export function NextEpisodePrompt({
       ]}
     >
       {still ? (
-        <Image source={{ uri: still }} style={styles.still} resizeMode="cover" />
+        <Image
+          source={{ uri: still }}
+          style={styles.still}
+          resizeMode="cover"
+          onError={offlineArtworkUri ? () => setFailedLocalArtwork(offlineArtworkUri) : undefined}
+        />
       ) : (
         <Ionicons name="play-circle-outline" size={compact ? 32 : 42} color={theme.textMuted} />
       )}
@@ -83,58 +93,66 @@ export function NextEpisodePrompt({
     </>
   );
 
+  const panel = (
+    <ScrollView
+      style={[styles.backdrop, { backgroundColor: theme.mediaScrim }]}
+      contentContainerStyle={[
+        styles.content,
+        landscape && styles.contentLandscape,
+        compactLandscape && styles.contentCompactLandscape,
+      ]}
+      bounces={false}
+      keyboardShouldPersistTaps="handled"
+    >
+      <View
+        accessibilityViewIsModal
+        style={[
+          styles.card,
+          landscape && styles.cardLandscape,
+          compactLandscape && styles.cardCompactLandscape,
+          { backgroundColor: theme.elevated, borderColor: theme.border },
+        ]}
+      >
+        {compactLandscape ? (
+          <View style={styles.compactHeroRow}>
+            <View style={styles.compactCopy}>{episodeCopy}</View>
+            {stillArtwork(true)}
+          </View>
+        ) : (
+          <>
+            {episodeCopy}
+            {stillArtwork()}
+          </>
+        )}
+        <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Play episode ${episode.episodeNumber} now`}
+            onPress={playNow}
+            style={[styles.button, styles.primaryButton, { backgroundColor: theme.accent }]}
+          >
+            <Ionicons name="play" size={18} color={theme.onAccent} />
+            <Text style={[styles.primaryText, { color: theme.onAccent }]}>Play Now</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onCancel}
+            style={[styles.button, styles.secondaryButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          >
+            <Text style={[styles.secondaryText, { color: theme.text }]}>Cancel</Text>
+          </Pressable>
+        </View>
+      </View>
+    </ScrollView>
+  );
+
+  if (offlineArtworkUri !== undefined) {
+    // Keep the countdown in the player route's window so the panel cannot interrupt itself.
+    return <View style={StyleSheet.absoluteFill}>{panel}</View>;
+  }
   return (
     <Modal transparent statusBarTranslucent animationType="fade" onRequestClose={onCancel}>
-      <ScrollView
-        style={[styles.backdrop, { backgroundColor: theme.mediaScrim }]}
-        contentContainerStyle={[
-          styles.content,
-          landscape && styles.contentLandscape,
-          compactLandscape && styles.contentCompactLandscape,
-        ]}
-        bounces={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View
-          accessibilityViewIsModal
-          style={[
-            styles.card,
-            landscape && styles.cardLandscape,
-            compactLandscape && styles.cardCompactLandscape,
-            { backgroundColor: theme.elevated, borderColor: theme.border },
-          ]}
-        >
-          {compactLandscape ? (
-            <View style={styles.compactHeroRow}>
-              <View style={styles.compactCopy}>{episodeCopy}</View>
-              {stillArtwork(true)}
-            </View>
-          ) : (
-            <>
-              {episodeCopy}
-              {stillArtwork()}
-            </>
-          )}
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Play episode ${episode.episodeNumber} now`}
-              onPress={playNow}
-              style={[styles.button, styles.primaryButton, { backgroundColor: theme.accent }]}
-            >
-              <Ionicons name="play" size={18} color={theme.onAccent} />
-              <Text style={[styles.primaryText, { color: theme.onAccent }]}>Play Now</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onCancel}
-              style={[styles.button, styles.secondaryButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            >
-              <Text style={[styles.secondaryText, { color: theme.text }]}>Cancel</Text>
-            </Pressable>
-          </View>
-        </View>
-      </ScrollView>
+      {panel}
     </Modal>
   );
 }

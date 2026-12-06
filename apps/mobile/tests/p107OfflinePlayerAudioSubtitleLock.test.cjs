@@ -15,12 +15,12 @@ test('Slice C discovers and selects embedded MediaPlayer audio tracks without ch
   assert.match(activity, /MediaPlayer\.TrackInfo\.MEDIA_TRACK_TYPE_AUDIO/);
   assert.match(activity, /player\.getSelectedTrack\(MediaPlayer\.TrackInfo\.MEDIA_TRACK_TYPE_AUDIO\)/);
   assert.match(activity, /player\.selectTrack\(requestedTrackIndex\)/);
-  assert.match(activity, /private fun showAudioTrackSelector\(\)/);
+  assert.match(activity, /private fun showAudioTrackSelector\(focusKey: String\?\)/);
   assert.doesNotMatch(activity, /ExoPlayer|androidx\.media3|FFmpeg.*audio|ffmpeg.*audio/);
 });
 
 test('Slice C keeps the Audio control quiet unless multiple embedded tracks are usable', () => {
-  assert.match(activity, /audioView = button\("Audio"\)/);
+  assert.match(activity, /audioView = dockButton\(\)[\s\S]*?openPanel\(PlayerPanel\.AUDIO, this\)/);
   assert.match(activity, /val available = prepared && audioTracks\.size > 1/);
   assert.match(activity, /audioView\.isEnabled = available/);
   assert.match(activity, /audioView\.alpha = if \(available\) 1f else 0\.45f/);
@@ -30,7 +30,7 @@ test('Slice C keeps the Audio control quiet unless multiple embedded tracks are 
 
 test('Slice C adds subtitle size, background, and vertical position without replacing verified sidecar timing', () => {
   assert.match(activity, /SUBTITLE_APPEARANCE_VALUE to "Subtitle appearance"/);
-  assert.match(activity, /private fun showSubtitleAppearanceSelector\(\)/);
+  assert.match(activity, /private fun showSubtitleAppearanceSelector\(focusKey: String\?\)/);
   assert.match(activity, /private fun showSubtitleSizeSelector\(\)/);
   assert.match(activity, /private fun showSubtitleBackgroundSelector\(\)/);
   assert.match(activity, /private fun showSubtitlePositionSelector\(\)/);
@@ -49,7 +49,7 @@ test('Slice C adds subtitle size, background, and vertical position without repl
 
 test('Slice C screen lock intercepts chrome, double-tap, selectors, and Back until explicitly unlocked', () => {
   assert.match(activity, /private var controlsLocked = false/);
-  assert.match(activity, /lockView = button\("Lock"\)/);
+  assert.match(activity, /lockView = dockButton\(\)[\s\S]*?contentDescription = "Lock player controls"/);
   assert.match(activity, /unlockView = button\("Unlock"\)/);
   assert.match(activity, /setOnClickListener \{ setControlsLocked\(true\) \}/);
   assert.match(activity, /setOnClickListener \{ setControlsLocked\(false\) \}/);
@@ -59,13 +59,13 @@ test('Slice C screen lock intercepts chrome, double-tap, selectors, and Back unt
     activity.indexOf('root.setOnTouchListener'),
   );
   assert.match(doubleTap, /if \(controlsLocked\)[\s\S]*showUnlockAffordance\(\)[\s\S]*return true/);
-  assert.match(activity, /if \(controlsLocked \|\| !::selectorOverlay\.isInitialized\) return/);
+  assert.match(activity, /if \(controlsLocked \|\| selectorOverlay\.visibility == View\.VISIBLE\) return/);
   assert.match(activity, /if \(controlsLocked\) \{\s*showUnlockAffordance\(\)\s*return\s*\}/);
 });
 
 test('Slice C preserves Slice B transport and accepted seek ownership', () => {
-  assert.match(activity, /rewindView = button\("↶ 10"\)/);
-  assert.match(activity, /forwardView = button\("10 ↷"\)/);
+  assert.match(activity, /rewindView = button\(""\)\.apply \{\s*foreground = glyph\(Glyph\.REWIND, 30\)/);
+  assert.match(activity, /forwardView = button\(""\)\.apply \{\s*foreground = glyph\(Glyph\.FORWARD, 30\)/);
   assert.match(activity, /private fun seekByOffset\(player: MediaPlayer, offsetMs: Long\)/);
   const offsetStart = activity.indexOf('private fun seekByOffset(');
   const requestStart = activity.indexOf('private fun requestSeek(', offsetStart);

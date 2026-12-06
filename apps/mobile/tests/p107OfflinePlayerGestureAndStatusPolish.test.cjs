@@ -9,7 +9,7 @@ const activity = fs.readFileSync(
   'utf8',
 );
 
-test('Slice D adds left brightness and right volume vertical gestures without creating a horizontal seek path', () => {
+test('Orion Cinema keeps left brightness and right volume independent of horizontal scrubbing', () => {
   assert.match(activity, /audioManager = getSystemService\(Context\.AUDIO_SERVICE\) as AudioManager/);
   assert.match(activity, /override fun onScroll\(/);
   assert.match(activity, /abs\(totalY\) <= abs\(totalX\) \* 1\.15f/);
@@ -35,20 +35,71 @@ test('Slice D keeps locked playback gesture-safe and exposes only temporary feed
   assert.match(activity, /private val hideGestureFeedbackRunnable = Runnable \{ hideGestureFeedback\(\) \}/);
   assert.match(activity, /mainHandler\.postDelayed\(hideGestureFeedbackRunnable, GESTURE_FEEDBACK_HIDE_MS\)/);
   assert.match(activity, /GESTURE_FEEDBACK_HIDE_MS = 900L/);
-  assert.match(activity, /if \(locked\) \{\s*hideSeekPreview\(\)\s*hideGestureFeedback\(\)\s*verticalGestureMode = null/);
+  assert.match(activity, /if \(locked\) \{\s*finishSwipeSeek\(commit = false\)\s*hideSeekPreview\(\)\s*hideGestureHints\(\)\s*hideGestureFeedback\(immediate = true\)\s*verticalGestureMode = null/);
+  assert.match(activity, /showGestureFeedback\(left = true, percent = \(brightness \* 100f\)\.toInt\(\)\)/);
+  assert.match(activity, /showGestureFeedback\(left = false, percent = percent\)/);
+  assert.match(activity, /gestureFeedbackView\.layoutParams = edgeOverlayParams\(left\)/);
+  assert.match(activity, /addView\(gestureFeedbackValue, LinearLayout\.LayoutParams\(\s*ViewGroup\.LayoutParams\.WRAP_CONTENT,\s*ViewGroup\.LayoutParams\.WRAP_CONTENT,/);
+  assert.match(activity, /gestureFeedbackShowing = true[\s\S]*?if \(reducedMotion\)/);
 });
 
 test('Slice D adds a thumb-following timestamp preview without changing seek ownership', () => {
-  assert.match(activity, /seekPreviewView = TextView\(this\)/);
-  assert.match(activity, /private fun showSeekPreview\(progress: Int, targetMs: Long\)/);
-  assert.match(activity, /val thumbCenter = seekBar\.x \+ seekBar\.paddingLeft \+ usableTrackWidth \* \(progress\.coerceIn\(0, 1000\) \/ 1000f\)/);
+  assert.match(activity, /seekPreviewView = chromeLabel\("", 12f\)/);
+  assert.match(activity, /private fun showSeekPreview\(targetMs: Long\)/);
+  assert.match(activity, /val seekBounds = boundsInRoot\(seekBar\)/);
+  assert.match(activity, /val thumbCenter = seekBounds\.left \+ seekBar\.paddingLeft - seekBar\.thumbOffset \+ thumb\.bounds\.exactCenterX\(\)/);
+  assert.match(activity, /seekPreviewView\.y = \(boundsInRoot\(dock\)\.top - seekPreviewView\.height - dp\(6\)\)\.toFloat\(\)/);
   assert.match(activity, /seekPreviewView\.x = \(thumbCenter - seekPreviewView\.width \/ 2f\)\.coerceIn\(minX, maxX\)/);
-  assert.match(activity, /showSeekPreview\(progress, target\)/);
+  assert.match(activity, /showSeekPreview\(target\)/);
   assert.match(activity, /hideSeekPreview\(\)/);
   const offsetStart = activity.indexOf('private fun seekByOffset(');
   const requestStart = activity.indexOf('private fun requestSeek(', offsetStart);
   assert.ok(offsetStart >= 0 && requestStart > offsetStart);
   assert.match(activity.slice(offsetStart, requestStart), /requestSeek\(player, target, playWhenSettled = playWhenSettled\)/);
+});
+
+test('horizontal swipe moves the timeline and time preview without dispatching decoder seeks on each move', () => {
+  const scroll = activity.slice(
+    activity.indexOf('override fun onScroll('),
+    activity.indexOf('override fun onDoubleTap('),
+  );
+  assert.match(scroll, /if \(verticalGestureMode == null\) \{\s*val horizontalDrag = abs\(totalX\) >= dp\(SWIPE_SEEK_START_DP\)\.toFloat\(\) &&\s*abs\(totalX\) > abs\(totalY\) \* 1\.15f/);
+  assert.match(scroll, /if \(swipeSeek != null \|\| \(horizontalDrag && beginSwipeSeek\(\)\)\)/);
+  assert.match(scroll, /updateSwipeSeek\(totalX\)\s*return true/);
+  const preview = activity.slice(
+    activity.indexOf('private fun updateSwipeSeek('),
+    activity.indexOf('private fun finishSwipeSeek('),
+  );
+  assert.match(preview, /\(swipe\.startMs \+ offset\)\.coerceIn\(0L, swipe\.durationMs - 1L\)/);
+  assert.match(preview, /seekBar\.progress = timelineProgress\(swipe\.targetMs, swipe\.durationMs\)/);
+  assert.match(preview, /updateTimeLabels\(swipe\.targetMs, swipe\.durationMs\)/);
+  assert.match(preview, /showSeekPreview\(swipe\.targetMs\)/);
+  assert.doesNotMatch(preview, /requestSeek|commitUserSeek|seekTo/);
+  assert.match(activity, /if \(!trackingSeekBar && swipeSeek == null && duration > 0L\)/);
+  assert.match(activity, /if \(controlsLocked \|\| !prepared \|\| seekingByUser \|\| swipeSeek != null\) return false/);
+});
+
+test('horizontal swipe commits once on release and cancels on interruption', () => {
+  const touch = activity.slice(
+    activity.indexOf('root.setOnTouchListener'),
+    activity.indexOf('textureView = TextureView'),
+  );
+  assert.match(touch, /MotionEvent\.ACTION_POINTER_DOWN -> \{\s*multiplePointers = true\s*finishSwipeSeek\(commit = false\)/);
+  assert.match(touch, /event\.actionMasked == MotionEvent\.ACTION_UP \|\| event\.actionMasked == MotionEvent\.ACTION_CANCEL/);
+  assert.match(touch, /finishSwipeSeek\(commit = event\.actionMasked == MotionEvent\.ACTION_UP\)/);
+  const finish = activity.slice(
+    activity.indexOf('private fun finishSwipeSeek('),
+    activity.indexOf('private fun updateTimeLabels('),
+  );
+  assert.match(finish, /val swipe = swipeSeek \?: return\s*swipeSeek = null\s*hideSeekPreview\(\)/);
+  assert.match(finish, /commit && hostResumed && !isFinishing && hasWindowFocus\(\) && !controlsLocked && !trackingSeekBar/);
+  assert.match(finish, /panelStack\.isEmpty\(\) && !accessibilityManager\.isTouchExplorationEnabled/);
+  assert.match(finish, /commitUserSeek\(player, swipe\.targetMs\)/);
+  assert.match(finish, /commitUserSeek\(player, OrionMediaPlayerSeekPolicy\.targetMs\(duration, progress, TIMELINE_PROGRESS_MAX\)\)/);
+  assert.match(finish, /requestSeek\(player, target, playWhenSettled = playWhenSettled\)/);
+  assert.match(activity, /override fun onPause\(\) \{\s*hostResumed = false\s*finishSwipeSeek\(commit = false\)/);
+  assert.match(activity, /override fun onWindowFocusChanged\(hasFocus: Boolean\) \{\s*super\.onWindowFocusChanged\(hasFocus\)\s*if \(!hasFocus\) finishSwipeSeek\(commit = false\)/);
+  assert.match(activity, /panelStack\.add\(PanelEntry\(page, parentKey\)\)\s*finishSwipeSeek\(commit = false\)/);
 });
 
 test('Slice D surfaces real buffering and delayed seek settlement with one subtle status overlay', () => {

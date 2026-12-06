@@ -16,12 +16,12 @@ internal object OrionDownloadTransferRuntime {
   private val contexts = mutableMapOf<String, BoundTransferContext>()
 
   @Synchronized
-  fun bind(candidateId: String, jobId: String): BoundTransferContext? {
-    contexts[jobId]?.let { existing ->
-      if (existing.candidateId == candidateId) return existing
-      return null
-    }
-    val bound = OrionDownloadRequestContextBroker.bindRequestContext(candidateId, jobId) ?: return null
+  fun bind(candidateId: String, jobId: String, newJobQuality: String? = null): BoundTransferContext? {
+    val existing = contexts[jobId]
+    if (existing != null && existing.candidateId != candidateId) return null
+    if (existing != null && (newJobQuality == null || existing.transferKind != "hls" || existing.sourceId != "vixsrc")) return existing
+    val bound = OrionDownloadRequestContextBroker.bindRequestContext(candidateId, jobId, newJobQuality) ?: return null
+    if (existing != null) return existing
     val seed = OrionDownloadRequestContextBroker.resolveRootForJob(jobId, bound.requestContextId, candidateId) ?: return null
     val context = BoundTransferContext(
       jobId = jobId,

@@ -4,6 +4,9 @@ import type {
   MobileDownloadCandidatePreflightV1,
   MobileDownloadCandidateV1,
   MobileDownloadExpiryV1,
+  MobileDownloadHlsAudioV1,
+  MobileDownloadHlsEvidenceV1,
+  MobileDownloadHlsVariantV1,
   MobileDownloadManifestKindV1,
   MobileDownloadMediaIdentityV1,
   MobileDownloadPreflightStateV1,
@@ -39,6 +42,9 @@ const PREFLIGHT_STATES = new Set<MobileDownloadPreflightStateV1>([
 const REACHABILITY_STATES = new Set<MobileDownloadReachabilityV1>(['reachable', 'unreachable', 'unknown']);
 const STORAGE_REQUIREMENT_STATES = new Set<MobileDownloadStorageRequirementV1>(['known', 'unknown']);
 const QUALITY_STATES = new Set<MobileDownloadQualityV1>(['best', '1080p', '720p', '480p']);
+const HLS_DISCOVERY_GRACE_MS = 1_500;
+const HLS_DISCOVERY_MAX_MS = 4_000;
+export const HLS_DOWNLOAD_AUDIO_MISSING_MESSAGE = 'Orion could not verify audio and video together for this source and quality. Choose another quality or source.';
 
 interface NativeDownloadCaptureModule {
   bindRequestContext(candidateId: string, jobId: string): Promise<{ ok: boolean; requestContextId?: string | null; expiresAt?: number | null }>;
@@ -76,7 +82,16 @@ type Listener = (snapshots: readonly MobileDownloadCandidateSnapshotV1[]) => voi
 let activeSession: ActiveCaptureSessionV1 | null = null;
 let eventSubscription: { remove(): void } | null = null;
 let snapshots: MobileDownloadCandidateSnapshotV1[] = [];
-let pendingSourceResolution: { itemKey: string; method: MobileDownloadTransferMethodV1; sourceId: string | null; recovery: MobileDownloadRecoveryIntentV1 | null; expiresAt: number; autoReturnIssued: boolean; failure: string | null } | null = null;
+interface SourceResolutionIntent {
+  method: MobileDownloadTransferMethodV1;
+  sourceId: string | null;
+  recovery: MobileDownloadRecoveryIntentV1 | null;
+  expiresAt: number;
+  autoReturnIssued: boolean;
+  purpose: 'new-download' | 'context-refresh';
+}
+
+let pendingSourceResolution: (SourceResolutionIntent & { itemKey: string; failure: string | null }) | null = null;
 const retainedSourceSessions = new Map<string, Set<string>>();
 const listeners = new Set<Listener>();
 const HLS_AUDIO_QUALIFICATION_FAILURES = new Set([
@@ -117,6 +132,90 @@ function integerNonNegative(value: unknown): number | null {
   return normalized === null ? null : Math.trunc(normalized);
 }
 
+function opaqueHlsId(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[a-f0-9]{24}$/.test(value) ? value : undefined;
+}
+
+function hlsHeight(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 16_384 ? value : undefined;
+}
+
+function hlsAudio(value: unknown): MobileDownloadHlsAudioV1 {
+  return value === 'separate-probed' || value === 'multiplexed' || value === 'audio-only' || value === 'missing'
+    ? value : 'unknown';
+}
+
+function normalizeHlsEvidence(value: unknown): MobileDownloadHlsEvidenceV1 | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const input = value as Record<string, unknown>;
+  const playlistId = opaqueHlsId(input.playlistId);
+  if (!playlistId) return undefined;
+  if (input.kind === 'media') {
+    const audio = hlsAudio(input.audio);
+    return {
+      kind: 'media',
+      playlistId,
+      capturedPlaylistId: opaqueHlsId(input.capturedPlaylistId),
+      audio: audio === 'separate-probed' ? 'unknown' : audio,
+    };
+  }
+  if (input.kind !== 'master') return undefined;
+  const variants = (Array.isArray(input.variants) ? input.variants.slice(0, 24) : []).flatMap((variant: unknown) => {
+    const entry = variant && typeof variant === 'object' ? variant as Record<string, unknown> : {};
+    const id = opaqueHlsId(entry.playlistId);
+    return id ? [{
+      playlistId: id,
+      variantId: opaqueHlsId(entry.variantId),
+      height: hlsHeight(entry.height),
+      audioGroupId: opaqueHlsId(entry.audioGroupId),
+      requiresAudioCompanion: typeof entry.requiresAudioCompanion === 'boolean' ? entry.requiresAudioCompanion : undefined,
+    }] : [];
+  });
+  const audioRenditions = Array.isArray(input.audioRenditions) ? input.audioRenditions.slice(0, 48).flatMap((rendition: unknown) => {
+    const entry = rendition && typeof rendition === 'object' ? rendition as Record<string, unknown> : {};
+    const id = opaqueHlsId(entry.playlistId);
+    const renditionId = opaqueHlsId(entry.renditionId);
+    const audioGroupId = opaqueHlsId(entry.audioGroupId);
+    return id && renditionId && audioGroupId ? [{ playlistId: id, renditionId, audioGroupId }] : [];
+  }) : undefined;
+  const qualities: Partial<Record<MobileDownloadQualityV1, MobileDownloadHlsVariantV1>> = {};
+  if (input.qualities && typeof input.qualities === 'object') {
+    const paths = input.qualities as Record<string, unknown>;
+    for (const quality of QUALITY_STATES) {
+      const path = paths[quality];
+      if (!path || typeof path !== 'object') continue;
+      const entry = path as Record<string, unknown>;
+      const id = opaqueHlsId(entry.playlistId);
+      const variantId = opaqueHlsId(entry.variantId);
+      const audioGroupId = opaqueHlsId(entry.audioGroupId);
+      const audioRenditionId = opaqueHlsId(entry.audioRenditionId);
+      const audioDeclarationId = opaqueHlsId(entry.audioDeclarationId);
+      const variant = variants.find((candidate) => candidate.playlistId === id
+        && (audioRenditions === undefined || (variantId && candidate.variantId === variantId
+          && candidate.audioGroupId === audioGroupId)));
+      if (!id || !variant) continue;
+      const companionMatches = audioRenditions?.some((rendition) => rendition.renditionId === audioDeclarationId
+        && rendition.playlistId === audioRenditionId && rendition.audioGroupId === audioGroupId);
+      const audioCompanion = entry.audioCompanion === 'reachable' && companionMatches ? 'reachable'
+        : entry.audioCompanion === 'none' && variant.requiresAudioCompanion === false ? 'none'
+          : entry.audioCompanion === 'unverified' ? 'unverified'
+            : audioRenditions !== undefined || entry.audioCompanion !== undefined ? 'unavailable' : undefined;
+      const audio = hlsAudio(entry.audio);
+      qualities[quality] = {
+        ...variant,
+        height: audioRenditions === undefined ? hlsHeight(entry.height) : variant.height,
+        audio: audio === 'separate-probed' && (!audioGroupId || !audioRenditionId) ? 'unknown' : audio,
+        audioGroupId,
+        audioRenditionId,
+        audioDeclarationId,
+        audioCompanion,
+        defaultAudio: typeof entry.defaultAudio === 'boolean' ? entry.defaultAudio : undefined,
+      };
+    }
+  }
+  return { kind: 'master', playlistId, variants, audioRenditions, qualities };
+}
+
 function normalizePreflight(value: unknown, candidateId: string): MobileDownloadCandidatePreflightV1 | null {
   if (!value || typeof value !== 'object') return null;
   const input = value as Record<string, unknown>;
@@ -135,6 +234,10 @@ function normalizePreflight(value: unknown, candidateId: string): MobileDownload
 
   const payloadCandidateId = text(input.candidateId);
   if (payloadCandidateId !== candidateId) return null;
+  const evidence = normalizeHlsEvidence(input.hlsEvidence);
+  // An unsuccessful master can still explain why its related leaves are incomplete.
+  const hlsEvidence = resolvedManifestKind === 'hls'
+    || (resolvedManifestKind === 'unknown' && evidence?.kind === 'master') ? evidence : undefined;
 
   return {
     schemaVersion: 1,
@@ -152,6 +255,7 @@ function normalizePreflight(value: unknown, candidateId: string): MobileDownload
     reasonCode: text(input.reasonCode, 80),
     reason: text(input.reason, MAX_REASON_LENGTH),
     checkedAt: integerNonNegative(input.checkedAt) ?? Date.now(),
+    ...(hlsEvidence ? { hlsEvidence } : {}),
   };
 }
 
@@ -256,6 +360,7 @@ export function requestMobileDownloadSourceResolutionV1(
   method: MobileDownloadTransferMethodV1 = 'auto',
   sourceId?: string,
   recovery?: MobileDownloadRecoveryIntentV1,
+  purpose: SourceResolutionIntent['purpose'] = 'new-download',
 ): void {
   const clean = text(itemKey, 180);
   const cleanSourceId = text(sourceId, 80);
@@ -275,6 +380,7 @@ export function requestMobileDownloadSourceResolutionV1(
     recovery: recovery ? { ...recovery, media: { ...recovery.media } } : null,
     expiresAt: Date.now() + SOURCE_RESOLUTION_RETENTION_MS,
     autoReturnIssued: false,
+    purpose,
     failure: null,
   };
   ensureEventSubscription();
@@ -284,13 +390,15 @@ export function requestMobileDownloadSourceResolutionV1(
 
 export function getMobileDownloadSourceResolutionIntentV1(
   itemKey: string,
-): { method: MobileDownloadTransferMethodV1; sourceId: string | null; autoReturnIssued: boolean; recovery: MobileDownloadRecoveryIntentV1 | null } | null {
+): SourceResolutionIntent | null {
   if (!pendingSourceResolutionActive(itemKey) || !pendingSourceResolution) return null;
   return {
     method: pendingSourceResolution.method,
     sourceId: pendingSourceResolution.sourceId,
     autoReturnIssued: pendingSourceResolution.autoReturnIssued,
     recovery: pendingSourceResolution.recovery,
+    expiresAt: pendingSourceResolution.expiresAt,
+    purpose: pendingSourceResolution.purpose,
   };
 }
 
@@ -331,10 +439,13 @@ function ensureEventSubscription(): void {
     if (HLS_AUDIO_QUALIFICATION_FAILURES.has(normalized.candidate.preflight.reasonCode || '')) {
       unsafeDirectFallbackSources.add(sourcePreparationKey(normalized.itemKey, normalized.candidate.sourceId));
     }
-    snapshots = [
-      normalized,
-      ...snapshots.filter((entry) => entry.candidate.candidateId !== normalized.candidate.candidateId),
-    ].slice(0, 12);
+    const updated = [normalized, ...snapshots.filter((entry) => entry.candidate.candidateId !== normalized.candidate.candidateId)];
+    // Keep a few overflow masters so a burst of child events cannot erase their relationships.
+    const overflowMasters = updated.slice(12).filter((entry) => {
+      const evidence = entry.candidate.preflight.hlsEvidence;
+      return evidence?.kind === 'master' && evidence.audioRenditions !== undefined;
+    }).slice(0, 4);
+    snapshots = [...updated.slice(0, 12), ...overflowMasters];
     publish();
   });
 }
@@ -477,24 +588,213 @@ export function scoreMobileDownloadCandidateV1(candidate: MobileDownloadCandidat
   return score;
 }
 
+function sameHlsCapture(left: MobileDownloadCandidateV1, right: MobileDownloadCandidateV1): boolean {
+  return left.sourceId === right.sourceId && Boolean(left.playbackSessionId)
+    && left.playbackSessionId === right.playbackSessionId;
+}
+
+function candidateHlsPath(candidate: MobileDownloadCandidateV1, quality: MobileDownloadQualityV1) {
+  const evidence = candidate.preflight.hlsEvidence;
+  return evidence?.kind === 'master' ? evidence.qualities[quality] : evidence;
+}
+
+function hlsPlaylistIds(candidate: MobileDownloadCandidateV1, quality: MobileDownloadQualityV1): string[] {
+  const evidence = candidate.preflight.hlsEvidence;
+  const path = candidateHlsPath(candidate, quality);
+  if (!path) return [];
+  return evidence?.kind === 'media' && evidence.capturedPlaylistId
+    ? [path.playlistId, evidence.capturedPlaylistId] : [path.playlistId];
+}
+
+function hlsAudioRank(candidate: MobileDownloadCandidateV1, quality: MobileDownloadQualityV1): number {
+  const evidence = candidate.preflight.hlsEvidence;
+  const path = candidateHlsPath(candidate, quality);
+  const companion = evidence?.kind === 'master' ? evidence.qualities[quality]?.audioCompanion : undefined;
+  if (path?.audio === 'missing' || path?.audio === 'audio-only' || companion === 'unavailable' || companion === 'unverified'
+    || (evidence?.kind === 'master' && evidence.audioRenditions !== undefined && companion === undefined)) return 0;
+  if (path?.audio === 'separate-probed' || path?.audio === 'multiplexed') return evidence?.kind === 'master' ? 4 : 3;
+  return companion === 'reachable' ? 2 : 1;
+}
+
+function preferHlsAudio(
+  baseline: MobileDownloadCandidateV1,
+  candidates: readonly MobileDownloadCandidateV1[],
+  observed: readonly MobileDownloadCandidateV1[],
+  quality: MobileDownloadQualityV1,
+): MobileDownloadCandidateV1 | null {
+  const peers = candidates.filter((candidate) => candidate.preflight.resolvedManifestKind === 'hls'
+    && sameHlsCapture(baseline, candidate));
+  if (!peers.length) return hlsAudioRank(baseline, quality) > 0 ? baseline : null;
+
+  const masters = observed.flatMap((candidate) => {
+    const evidence = candidate.preflight.hlsEvidence;
+    if (!sameHlsCapture(baseline, candidate) || evidence?.kind !== 'master') return [];
+    return evidence.audioRenditions !== undefined || peers.includes(candidate) ? [{ candidate, evidence }] : [];
+  });
+
+  const heights = new Map<string, number | null>();
+  for (const { evidence } of masters) {
+    for (const variant of evidence.variants) {
+      if (variant.height === undefined && evidence.audioRenditions === undefined) continue;
+      const height = variant.height ?? null;
+      const previous = heights.get(variant.playlistId);
+      heights.set(variant.playlistId, previous === undefined || previous === height ? height : null);
+    }
+  }
+
+  const baselineIds = hlsPlaylistIds(baseline, quality);
+  const baselineHeight = hlsHeightForPath(baseline, quality, baselineIds, heights);
+  const requestedHeight = quality === 'best' ? undefined : Number.parseInt(quality, 10);
+  const baselineIsVideoVariant = masters.some(({ evidence }) =>
+    evidence.variants.some((variant) => baselineIds.includes(variant.playlistId)),
+  );
+
+  const comparable = peers.flatMap((candidate) => {
+    const path = candidateHlsPath(candidate, quality);
+    const ids = hlsPlaylistIds(candidate, quality);
+    const height = hlsHeightForPath(candidate, quality, ids, heights);
+    const exactQuality = requestedHeight !== undefined && height === requestedHeight;
+    const selectedEvidence = candidate.preflight.hlsEvidence;
+    const standalone = selectedEvidence?.kind === 'media';
+    const matchesVariant = masters.some(({ evidence }) => evidence.variants.some((variant) => ids.includes(variant.playlistId)));
+    const relatedAudio = masters.some(({ evidence }) =>
+      evidence.audioRenditions?.some((rendition) => ids.includes(rendition.playlistId)),
+    );
+    const knownRelationship = masters.some(({ candidate: parent, evidence }) =>
+      evidence.audioRenditions !== undefined && (
+        evidence.audioRenditions.some((rendition) => ids.includes(rendition.playlistId))
+        || evidence.variants.some((variant) => (
+          (standalone && ids.includes(variant.playlistId))
+          || (variant.requiresAudioCompanion && (parent === candidate || ids.includes(variant.playlistId)))
+        ))
+      ),
+    );
+    const needsCompanion = standalone && path?.audio !== 'multiplexed' && (
+      (relatedAudio && !matchesVariant)
+      || masters.some(({ evidence }) => evidence.audioRenditions !== undefined
+        && evidence.variants.some((variant) => variant.requiresAudioCompanion && ids.includes(variant.playlistId)))
+    );
+
+    const sameVariant = ids.some((id) => baselineIds.includes(id));
+    const siblingVariant = masters.some(({ evidence }) =>
+      evidence.variants.some((variant) => ids.includes(variant.playlistId))
+      && evidence.variants.some((variant) => baselineIds.includes(variant.playlistId)),
+    );
+    const parentOfAudioLeaf = baseline.preflight.hlsEvidence?.kind === 'media'
+      && (!baselineIsVideoVariant || candidateHlsPath(baseline, quality)?.audio === 'audio-only')
+      && masters.some(({ candidate: parent, evidence }) => parent === candidate
+        && evidence.audioRenditions?.some((rendition) => baselineIds.includes(rendition.playlistId)));
+    const canReplace = sameVariant || parentOfAudioLeaf || (siblingVariant && (exactQuality
+      || (height != null && baselineHeight != null && height >= baselineHeight
+        && (requestedHeight === undefined || height <= requestedHeight))));
+    if (candidate !== baseline && !canReplace) return [];
+
+    // For a linked path, multiplexed tracks do not establish the requested video resolution.
+    const wrongQuality = knownRelationship && requestedHeight !== undefined && !exactQuality;
+    return [{ candidate, exactQuality, rank: needsCompanion || wrongQuality ? 0 : hlsAudioRank(candidate, quality) }];
+  });
+  // Filter exact paths before discarding unusable audio so a related lower variant cannot replace them.
+  const exact = comparable.filter((entry) => entry.exactQuality);
+  return (exact.length ? exact : comparable)
+    .filter((entry) => entry.rank > 0)
+    .sort((left, right) => right.rank - left.rank)[0]?.candidate ?? null;
+}
+
+function hlsHeightForPath(
+  candidate: MobileDownloadCandidateV1,
+  quality: MobileDownloadQualityV1,
+  ids: readonly string[],
+  heights: ReadonlyMap<string, number | null>,
+): number | null | undefined {
+  const evidence = candidate.preflight.hlsEvidence;
+  if (evidence?.kind === 'master' && evidence.audioRenditions !== undefined) return evidence.qualities[quality]?.height;
+  let establishedHeight: number | undefined;
+  for (const id of ids) {
+    const height = heights.get(id);
+    if (height === undefined) continue;
+    if (height === null || (establishedHeight !== undefined && establishedHeight !== height)) return null;
+    establishedHeight = height;
+  }
+  return establishedHeight;
+}
+
+function admitsVixSrcHls(
+  candidate: MobileDownloadCandidateV1,
+  quality: MobileDownloadQualityV1,
+  observed: readonly MobileDownloadCandidateV1[],
+): boolean {
+  const evidence = candidate.preflight.hlsEvidence;
+  if (!evidence) return false;
+  const masters = observed.flatMap((peer) => {
+    const topology = peer.preflight.hlsEvidence;
+    return sameHlsCapture(candidate, peer) && topology?.kind === 'master' && topology.audioRenditions !== undefined
+      ? [topology] : [];
+  });
+  const ids = hlsPlaylistIds(candidate, quality);
+  if (evidence.kind === 'master') {
+    const variant = evidence.qualities[quality];
+    if (!variant || variant.audioCompanion !== 'reachable' || hlsAudioRank(candidate, quality) < 2) return false;
+  } else {
+    if (evidence.audio !== 'multiplexed') return false;
+    if (masters.some((master) => master.audioRenditions?.some((rendition) => ids.includes(rendition.playlistId)))) return false;
+  }
+  const heights = new Set(masters.flatMap((master) => master.variants
+    .filter((variant) => ids.includes(variant.playlistId))
+    .map((variant) => variant.height)));
+  const [height] = heights;
+  return heights.size === 1 && height !== undefined && (quality === 'best' || height === Number.parseInt(quality, 10));
+}
+
+export function getHlsDownloadCandidateWaitMsV1(
+  itemKey: string,
+  selection: MobileDownloadCandidateSelectionV1,
+  quality: MobileDownloadQualityV1,
+  values: readonly MobileDownloadCandidateSnapshotV1[],
+): number {
+  const candidate = selection.candidate;
+  if (!candidate.preflight.hlsEvidence || hlsAudioRank(candidate, quality) > 1) return 0;
+  const peers = values.filter((entry) => entry.itemKey === itemKey && sameHlsCapture(candidate, entry.candidate))
+    .map((entry) => entry.candidate);
+  const now = Date.now();
+  const firstReady = Math.min(now, candidate.preflight.checkedAt, ...peers
+    .filter((peer) => peer.preflight.state === 'ready' && peer.preflight.hlsEvidence
+      && hlsAudioRank(peer, quality) <= 1)
+    .map((peer) => peer.preflight.checkedAt));
+  const checking = peers.some((peer) => peer.preflight.state === 'checking'
+    && (peer.manifestKind === 'hls' || peer.manifestKind === 'extensionless'));
+  return Math.max(0, firstReady + (checking ? HLS_DISCOVERY_MAX_MS : HLS_DISCOVERY_GRACE_MS) - now);
+}
+
 export function selectMobileDownloadCandidateForItemV1(
   itemKey: string,
   method: MobileDownloadTransferMethodV1 = 'auto',
   values: readonly MobileDownloadCandidateSnapshotV1[] = snapshots,
   destination: 'orion-library' | 'device-storage' = 'orion-library',
   sourceId?: string | null,
+  requestedQuality?: MobileDownloadQualityV1,
 ): MobileDownloadCandidateSelectionV1 | null {
-  const selected = values
+  const observed = values
     .filter((entry) => entry.itemKey === itemKey)
     .filter((entry) => !sourceId || entry.candidate.sourceId === sourceId)
-    .map((entry) => entry.candidate)
+    .map((entry) => entry.candidate);
+  const candidates = observed
     .filter((candidate) => isReadyDownloadCandidate(candidate, destination))
     .filter((candidate) => !blocksUnsafeDirectFallback(candidate, itemKey, values))
     .filter((candidate) => {
       const kind = candidate.preflight.resolvedManifestKind;
       return method === 'fragments' ? kind === 'hls' || kind === 'dash' : kind === 'hls' || kind === 'dash' || kind === 'direct';
     })
-    .sort((left, right) => scoreMobileDownloadCandidateV1(right) - scoreMobileDownloadCandidateV1(left) || right.capturedAt - left.capturedAt)[0];
+    .filter((candidate) => requestedQuality === undefined
+      || candidate.preflight.resolvedManifestKind !== 'hls'
+      || getRegisteredSource(candidate.sourceId)?.id !== 'vixsrc'
+      || admitsVixSrcHls(candidate, requestedQuality, observed))
+    .sort((left, right) => scoreMobileDownloadCandidateV1(right) - scoreMobileDownloadCandidateV1(left) || right.capturedAt - left.capturedAt);
+  const [baseline] = candidates;
+  if (!baseline) return null;
+  // Existing recovery callers omit quality and keep their original ranking.
+  const selected = requestedQuality !== undefined && baseline.preflight.resolvedManifestKind === 'hls'
+    ? preferHlsAudio(baseline, candidates, observed, requestedQuality)
+    : baseline;
   if (!selected) return null;
   return {
     method,

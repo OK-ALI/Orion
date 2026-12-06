@@ -18,6 +18,9 @@ export function CompletedSubtitleManager({ asset, onClose, sharedArcticBackdrop 
   const [discovery, setDiscovery] = useState<MobileDownloadSubtitleDiscoveryV1 | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const saved = asset?.tracks.filter((track) => track.kind === 'subtitle') || [];
+  const atCapacity = saved.length >= 2;
+  const saveDisabled = busy || atCapacity;
 
   useEffect(() => {
     setDiscovery(null);
@@ -41,7 +44,7 @@ export function CompletedSubtitleManager({ asset, onClose, sharedArcticBackdrop 
   };
 
   const change = async (kind: 'add' | 'remove', trackId: string) => {
-    if (!asset || busy) return;
+    if (!asset || busy || (kind === 'add' && atCapacity)) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -49,7 +52,7 @@ export function CompletedSubtitleManager({ asset, onClose, sharedArcticBackdrop 
         ? await addNativeCompletedSubtitleV1(asset.assetId, asset.managementToken, trackId)
         : await removeNativeCompletedSubtitleV1(asset.assetId, asset.managementToken, trackId);
       setMessage(result);
-      setDiscovery(null);
+      if (kind === 'add') setDiscovery(null);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Orion could not update saved subtitles.');
     } finally {
@@ -57,7 +60,6 @@ export function CompletedSubtitleManager({ asset, onClose, sharedArcticBackdrop 
     }
   };
 
-  const saved = asset?.tracks.filter((track) => track.kind === 'subtitle') || [];
   const options = discovery?.tracks.filter((track) => !saved.some((entry) => entry.id === track.id)) || [];
   return (
     <Modal visible={asset !== null} transparent animationType={sharedArcticBackdrop ? 'none' : 'fade'}
@@ -76,10 +78,20 @@ export function CompletedSubtitleManager({ asset, onClose, sharedArcticBackdrop 
               </Pressable>
             </View>
           ))}
-          <Pressable accessibilityRole="button" accessibilityLabel="Find subtitles for this download" disabled={busy || saved.length >= 2} onPress={() => void search()} style={[styles.search, { borderColor: theme.accent, opacity: busy || saved.length >= 2 ? 0.5 : 1 }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Find subtitles for this download"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={() => void search()}
+            style={[styles.search, { borderColor: theme.accent, opacity: busy ? 0.5 : 1 }]}
+          >
             <Text style={[styles.actionText, { color: theme.accent }]}>Find SubDL / Wyzie subtitles</Text>
           </Pressable>
           <ScrollView style={styles.results} contentContainerStyle={styles.resultContent}>
+            {atCapacity && options.length > 0 ? (
+              <Text style={[styles.body, { color: theme.textSecondary }]}>Remove a saved subtitle to save a replacement.</Text>
+            ) : null}
             {discovery?.state === 'ready' && options.length === 0 ? <Text style={[styles.body, { color: theme.textSecondary }]}>No new matches</Text> : null}
             {discovery && discovery.state !== 'ready' ? <Text style={[styles.body, { color: theme.textSecondary }]}>{discovery.state === 'none' ? 'No match' : 'Subtitle providers are unavailable right now.'}</Text> : null}
             {options.map((track) => (
@@ -88,7 +100,14 @@ export function CompletedSubtitleManager({ asset, onClose, sharedArcticBackdrop 
                   <Text style={[styles.track, { color: theme.text }]} numberOfLines={2}>{track.label}</Text>
                   <Text style={[styles.meta, { color: theme.textSecondary }]}>{track.providerLabel} · {track.languageLabel} · {track.format.toUpperCase()}</Text>
                 </View>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Save ${track.label}`} disabled={busy || saved.length >= 2} onPress={() => void change('add', track.id)} style={styles.action}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Save ${track.label}`}
+                  accessibilityState={{ disabled: saveDisabled }}
+                  disabled={saveDisabled}
+                  onPress={() => void change('add', track.id)}
+                  style={[styles.action, saveDisabled && styles.disabledAction]}
+                >
                   <Text style={[styles.actionText, { color: theme.accent }]}>Save</Text>
                 </Pressable>
               </View>
@@ -115,6 +134,7 @@ const styles = StyleSheet.create({
   track: { flex: 1, fontSize: fontSizes.xs, fontWeight: '800' },
   meta: { fontSize: 10, marginTop: 3 },
   action: { minWidth: 64, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing[2] },
+  disabledAction: { opacity: 0.5 },
   actionText: { fontSize: fontSizes.xs, fontWeight: '900' },
   search: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: radii.md },
   results: { maxHeight: 260 },

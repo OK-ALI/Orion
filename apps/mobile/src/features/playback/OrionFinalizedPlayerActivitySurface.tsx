@@ -9,12 +9,16 @@ import {
   type NativeFinalizedPlayerProgressV1,
   type NativeFinalizedPlayerResultV1,
 } from '../downloads/nativeDownloadEngine';
+import { createOfflinePlaybackSessionId, OFFLINE_UP_NEXT_INTERRUPTED } from './offlineUpNextLifecycle';
+import { getNativeOfflineSuccessor, type OfflineEpisodeEnd } from './OfflineUpNext';
 import { getPresentationPreference, savePresentationPreference } from './presentationPreferences';
 import { usePlaybackTelemetryController } from './usePlaybackTelemetryController';
 import type { PlaybackSurfaceProps, VerifiedPlaybackSnapshot } from './playerTypes';
 
 export interface OrionFinalizedPlayerActivitySurfaceProps extends PlaybackSurfaceProps {
   assetId: string;
+  onOfflineHandoff?: (sessionId: string, origin: OfflineEpisodeEnd, successorAssetId: string) => boolean;
+  authorizeAutomaticLaunch?: () => boolean;
 }
 
 export function OrionFinalizedPlayerActivitySurface({
@@ -33,6 +37,8 @@ export function OrionFinalizedPlayerActivitySurface({
   initialResumeTime = 0,
   onPlaybackSnapshot,
   onVerifiedPlaybackCompletion,
+  onOfflineHandoff,
+  authorizeAutomaticLaunch,
   onExit,
 }: OrionFinalizedPlayerActivitySurfaceProps) {
   const { theme, preferences } = useOrionTheme();
@@ -59,6 +65,8 @@ export function OrionFinalizedPlayerActivitySurface({
     reducedMotion: preferences.reducedMotion,
   };
   const { recordPlayback } = useLibraryPlaybackActions();
+  const playbackSnapshotRef = useRef(onPlaybackSnapshot);
+  playbackSnapshotRef.current = onPlaybackSnapshot;
   const [launchAttempt, setLaunchAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const media = useMemo(() => ({
@@ -106,15 +114,22 @@ export function OrionFinalizedPlayerActivitySurface({
     });
     if (decision.accepted && decision.state.session.verified) {
       const snapshot = telemetry.getVerifiedSnapshot();
-      if (snapshot) onPlaybackSnapshot?.(snapshot);
+      if (snapshot) playbackSnapshotRef.current?.(snapshot);
     }
-  }, [onPlaybackSnapshot, sourceId, telemetry.emitTelemetry, telemetry.getVerifiedSnapshot]);
+  }, [sourceId, telemetry.emitTelemetry, telemetry.getVerifiedSnapshot]);
 
   useEffect(() => {
     let disposed = false;
+    const playbackSessionId = createOfflinePlaybackSessionId();
+    const seasonNumber = Number(season);
+    const episodeNumber = Number(episode);
+    const origin = onOfflineHandoff && type === 'tv' && id &&
+      Number.isSafeInteger(seasonNumber) && seasonNumber > 0 && Number.isSafeInteger(episodeNumber) && episodeNumber > 0
+      ? { assetId, id, season: seasonNumber, episode: episodeNumber } : null;
+    const upNext = origin ? getNativeOfflineSuccessor(origin) : null;
     setError(null);
     const unsubscribe = subscribeNativeFinalizedPlayerProgressV1((event) => {
-      if (disposed || event.assetId !== assetId) return;
+      if (disposed || event.assetId !== assetId || event.playbackSessionId !== playbackSessionId) return;
       emitPlayerEvidence(event);
     });
     const savedPresentation = getPresentationPreference('native', sourceId);
@@ -122,12 +137,20 @@ export function OrionFinalizedPlayerActivitySurface({
       ? savedPresentation
       : 'fit';
 
+    if (authorizeAutomaticLaunch && !authorizeAutomaticLaunch()) {
+      unsubscribe();
+      setError(OFFLINE_UP_NEXT_INTERRUPTED);
+      return undefined;
+    }
+
     launchNativeFinalizedPlayerV1({
       assetId,
       initialPositionSeconds: Math.max(0, Number(initialResumeTime) || 0),
       title: episodeTitle || title || seriesTitle || 'Orion Player',
       presentation,
       theme: nativePlayerThemeRef.current,
+      playbackSessionId,
+      upNext,
     })
       .then((result: NativeFinalizedPlayerResultV1) => {
         if (disposed) return;
@@ -145,6 +168,8 @@ export function OrionFinalizedPlayerActivitySurface({
           presentation: result.presentation,
         });
         telemetry.flush();
+        if (origin && upNext && result.playbackSessionId === playbackSessionId && result.upNextAssetId === upNext.assetId
+          && onOfflineHandoff?.(playbackSessionId, origin, upNext.assetId)) return;
         onExit();
       })
       .catch((launchError: unknown) => {
@@ -162,11 +187,17 @@ export function OrionFinalizedPlayerActivitySurface({
     };
   }, [
     assetId,
+    authorizeAutomaticLaunch,
     emitPlayerEvidence,
     episodeTitle,
     initialResumeTime,
     launchAttempt,
     onExit,
+    onOfflineHandoff,
+    id,
+    season,
+    episode,
+    type,
     seriesTitle,
     sourceId,
     telemetry.flush,
@@ -182,7 +213,7 @@ export function OrionFinalizedPlayerActivitySurface({
         state={error ? 'failed' : 'preparing'}
         detail={error || 'Opening the verified download in Orion Player.'}
         onBack={error ? onExit : undefined}
-        onRetry={error ? () => setLaunchAttempt((attempt) => attempt + 1) : undefined}
+        onRetry={error && !authorizeAutomaticLaunch ? () => setLaunchAttempt((attempt) => attempt + 1) : undefined}
       />
     </View>
   );

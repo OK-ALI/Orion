@@ -166,7 +166,7 @@ test("P10.7 finalized MediaPlayer seeking requires frame-backed convergence and 
   assert.match(activity, /beginObservation\([\s\S]{0,120}issued,[\s\S]{0,120}surfaceFrameGeneration/);
   assert.match(activity, /postDelayed\(observationPoll, OrionMediaPlayerSeekPolicy\.OBSERVATION_INTERVAL_MS\)/);
   assert.match(activity, /displayPosition\(actualPosition, pendingSeek\?\.targetMs\)/);
-  assert.match(activity, /if \(!trackingSeekBar && duration > 0L\)/);
+  assert.match(activity, /if \(!trackingSeekBar && swipeSeek == null && duration > 0L\)/);
   assert.match(activity, /pendingSeek = OrionMediaPlayerSeekPolicy\.Request/);
   assert.match(activity, /OrionMediaPlayerSeekPolicy\.Decision\.FALLBACK/);
   assert.match(activity, /Decision\.WAIT -> scheduleSeekObservation\(player, active\)/);
@@ -190,8 +190,8 @@ test("P10.7 pending seek coalesces latest target and fences stale native callbac
   const activity = read("plugins", "orion-cinema-webview-native", "OrionPlayerActivity.kt");
   const policy = read("plugins", "orion-cinema-webview-native", "OrionMediaPlayerSeekPolicy.kt");
   const playControl = activity.slice(
-    activity.indexOf('playPauseView = button("Play", primary = true)'),
-    activity.indexOf('positionView = TextView'),
+    activity.indexOf('playPauseView = button("")'),
+    activity.indexOf('forwardView = button("")'),
   );
   assert.match(playControl, /togglePlaybackDuringPendingSeek\(player\)/);
   const toggle = activity.slice(
@@ -216,7 +216,7 @@ test("P10.7 pending seek playback intent owns the Play or Pause presentation", (
   const activity = read("plugins", "orion-cinema-webview-native", "OrionPlayerActivity.kt");
   const updateProgress = activity.slice(
     activity.indexOf("private fun updateProgress("),
-    activity.indexOf("private fun updatePlayPausePresentation("),
+    activity.indexOf("private fun commitTimelineSeek("),
   );
   const presentation = activity.slice(
     activity.indexOf("private fun updatePlayPausePresentation("),
@@ -228,7 +228,7 @@ test("P10.7 pending seek playback intent owns the Play or Pause presentation", (
   );
 
   assert.match(updateProgress, /updatePlayPausePresentation\(player\)/);
-  assert.doesNotMatch(updateProgress, /playPauseView\.text\s*=|player\.isPlaying/);
+  assert.doesNotMatch(updateProgress, /playPauseView\.text\s*=|showPlayAction\(|player\.isPlaying/);
   assert.match(presentation, /val pendingPlayIntent = pendingSeek\?\.playWhenSettled/);
   assert.match(presentation, /pendingPlayIntent != null -> if \(pendingPlayIntent\) "Pause" else "Play"/);
   assert.match(presentation, /player\.isPlaying[\s\S]{0,80}-> "Pause"/);

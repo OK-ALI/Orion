@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
-import type { MobileDownloadPreferencesV1, MobileDownloadQualityV1, MobileDownloadSubtitlePreferenceV1 } from '@orion/shared/types';
+import type { MobileDownloadPreferencesV1, MobileDownloadQualityV1, MobileDownloadSubtitleLimitV1, MobileDownloadSubtitlePreferenceV1 } from '@orion/shared/types';
 import { useOrionTheme } from '../../context/ThemeContext';
 import {
   getMobileDownloadPreferencesV1,
   setMobileDownloadLibraryStorageTargetV1,
+  setMobileDownloadMaximumSubtitlesPerDownloadV1,
   setMobileDownloadPreferredQualityV1,
   setMobileDownloadSubtitlePreferenceV1,
   subscribeMobileDownloadPreferencesV1,
@@ -23,6 +24,12 @@ const QUALITY_OPTIONS: ReadonlyArray<{ id: MobileDownloadQualityV1; label: strin
 const SUBTITLE_OPTIONS: ReadonlyArray<{ id: MobileDownloadSubtitlePreferenceV1; label: string; description: string }> = [
   { id: 'preferred', label: 'Preferred subtitles', description: 'Automatically find the best English subtitles when a subtitle service is set up.' },
   { id: 'none', label: 'No automatic subtitles', description: 'Download video without an automatic subtitle selection.' },
+];
+
+const SUBTITLE_LIMIT_OPTIONS: ReadonlyArray<{ id: MobileDownloadSubtitleLimitV1; label: string; accessibilityLabel: string }> = [
+  { id: 0, label: 'None', accessibilityLabel: 'No subtitles per download' },
+  { id: 1, label: '1', accessibilityLabel: 'Maximum one subtitle per download' },
+  { id: 2, label: '2', accessibilityLabel: 'Maximum two subtitles per download' },
 ];
 
 export function DownloadSettingsContent() {
@@ -129,6 +136,29 @@ export function DownloadSettingsContent() {
         {SUBTITLE_OPTIONS.map((option) => {
           const selected = preferences.subtitlePreference === option.id;
           return <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityState={{ checked: selected }} onPress={() => setPreferences(setMobileDownloadSubtitlePreferenceV1(option.id))} style={({ pressed }) => [styles.compactRow, { backgroundColor: selected ? theme.accentSoft : pressed ? theme.surfaceHover : 'transparent', borderColor: selected ? theme.accent : theme.border }]}><View style={styles.optionCopy}><Text style={[styles.optionTitle, { color: theme.text }]}>{option.label}</Text><Text style={[styles.description, { color: theme.textSecondary }]}>{option.description}</Text></View><Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={20} color={selected ? theme.accent : theme.textMuted} /></Pressable>;
+        })}
+      </View>
+
+      <Text accessibilityRole="header" style={[styles.groupTitle, { color: theme.text }]}>Maximum subtitles per download</Text>
+      <Text style={[styles.explainer, { color: theme.textMuted }]}>Choose how many subtitles can be selected when starting a download. None skips subtitle selection.</Text>
+      <View accessibilityRole="radiogroup" style={styles.pillRow}>
+        {SUBTITLE_LIMIT_OPTIONS.map((option) => {
+          const selected = preferences.maximumSubtitlesPerDownload === option.id;
+          return (
+            <Pressable
+              key={option.id}
+              accessibilityRole="radio"
+              accessibilityLabel={option.accessibilityLabel}
+              accessibilityState={{ checked: selected }}
+              onPress={() => setPreferences(setMobileDownloadMaximumSubtitlesPerDownloadV1(option.id))}
+              style={({ pressed }) => [styles.pill, {
+                backgroundColor: selected ? theme.accentSoft : pressed ? theme.surfaceHover : theme.elevated,
+                borderColor: selected ? theme.accent : theme.border,
+              }]}
+            >
+              <Text style={[styles.pillText, { color: selected ? theme.accent : theme.textSecondary }]}>{option.label}</Text>
+            </Pressable>
+          );
         })}
       </View>
 

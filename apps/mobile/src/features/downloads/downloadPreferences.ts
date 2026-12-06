@@ -3,6 +3,7 @@ import type {
   MobileDownloadPreferencesV1,
   MobileDownloadQualityV1,
   MobileDownloadStorageTargetV1,
+  MobileDownloadSubtitleLimitV1,
   MobileDownloadSubtitlePreferenceV1,
 } from '@orion/shared/types';
 import { mmkvStorageAdapter } from '../../services/storageAdapter';
@@ -20,6 +21,7 @@ export const DEFAULT_MOBILE_DOWNLOAD_PREFERENCES_V1: MobileDownloadPreferencesV1
   deviceStorageTarget: null,
   preferredQuality: 'best',
   subtitlePreference: 'preferred',
+  maximumSubtitlesPerDownload: 2,
 });
 
 function defaults(): MobileDownloadPreferencesV1 {
@@ -62,6 +64,9 @@ export function normalizeMobileDownloadPreferencesV1(value: unknown): MobileDown
       ? input.preferredQuality as MobileDownloadQualityV1
       : 'best',
     subtitlePreference: input.subtitlePreference === 'none' ? 'none' : 'preferred',
+    maximumSubtitlesPerDownload: input.maximumSubtitlesPerDownload === 0 || input.maximumSubtitlesPerDownload === 1
+      ? input.maximumSubtitlesPerDownload
+      : DEFAULT_MOBILE_DOWNLOAD_PREFERENCES_V1.maximumSubtitlesPerDownload,
   };
 }
 
@@ -98,6 +103,12 @@ export function setMobileDownloadSubtitlePreferenceV1(
   subtitlePreference: MobileDownloadSubtitlePreferenceV1,
 ): MobileDownloadPreferencesV1 {
   return persist({ ...getMobileDownloadPreferencesV1(), subtitlePreference });
+}
+
+export function setMobileDownloadMaximumSubtitlesPerDownloadV1(
+  maximumSubtitlesPerDownload: MobileDownloadSubtitleLimitV1,
+): MobileDownloadPreferencesV1 {
+  return persist({ ...getMobileDownloadPreferencesV1(), maximumSubtitlesPerDownload });
 }
 
 export function setMobileDownloadDeviceStorageTargetV1(

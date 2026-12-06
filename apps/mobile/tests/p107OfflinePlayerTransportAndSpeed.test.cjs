@@ -14,8 +14,9 @@ const player = fs.readFileSync(
 test("P10.7 Slice B adds centered ten-second transport controls without replacing the accepted player", () => {
   assert.match(player, /private lateinit var rewindView: TextView/);
   assert.match(player, /private lateinit var forwardView: TextView/);
-  assert.match(player, /rewindView = button\("↶ 10"\)/);
-  assert.match(player, /forwardView = button\("10 ↷"\)/);
+  assert.match(player, /rewindView = button\(""\)\.apply \{\s*foreground = glyph\(Glyph\.REWIND, 30\)/);
+  assert.match(player, /forwardView = button\(""\)\.apply \{\s*foreground = glyph\(Glyph\.FORWARD, 30\)/);
+  assert.match(player, /canvas\.drawText\("10", 12f, 20f, paint\)/);
   assert.match(player, /contentDescription = "Rewind 10 seconds"/);
   assert.match(player, /contentDescription = "Forward 10 seconds"/);
   assert.match(player, /controls\.addView\(rewindView/);
@@ -61,8 +62,9 @@ test("P10.7 Slice B uses confirmed double taps on the left and right halves for 
 
 test("P10.7 Slice B adds an explicit MediaPlayer playback-speed selector from 0.5x through 2x", () => {
   assert.match(player, /private var playbackSpeed = 1\.0f/);
-  assert.match(player, /speedView = button\("1×"\)/);
-  assert.match(player, /private fun showPlaybackSpeedSelector\(\)/);
+  assert.match(player, /speedView = dockButton\(\)[\s\S]*?openPanel\(PlayerPanel\.SPEED, this\)/);
+  assert.match(player, /DockAction\(speedView, Glyph\.SPEED, playbackSpeedLabel\(playbackSpeed\)\)/);
+  assert.match(player, /private fun showPlaybackSpeedSelector\(focusKey: String\?\)/);
   for (const choice of ["0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"]) {
     assert.match(player, new RegExp(choice.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }

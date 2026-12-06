@@ -11,8 +11,10 @@ import { mobileDownloadItemKeyFromMediaV1, type MobileDownloadTargetV1 } from '.
 import {
   cancelMobileDownloadSourceResolutionV1,
   completeMobileDownloadSourceResolutionV1,
+  getHlsDownloadCandidateWaitMsV1,
   getMobileDownloadCandidateSnapshotsV1,
   getMobileDownloadSourceResolutionIntentV1,
+  HLS_DOWNLOAD_AUDIO_MISSING_MESSAGE,
   getMobileDownloadSourceResolutionFailureV1,
   selectMobileDownloadCandidateForItemV1,
   subscribeMobileDownloadCandidatesV1,
@@ -81,17 +83,20 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
   const [transferMethod, setTransferMethod] = useState<MobileDownloadTransferMethodV1>('auto');
   const [step, setStep] = useState<DownloadStep>('options');
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
-  const [subtitleChoice, setSubtitleChoice] = useState<SubtitleChoice>(
+  const [requestedSubtitleChoice, setSubtitleChoice] = useState<SubtitleChoice>(
     getMobileDownloadPreferencesV1().subtitlePreference === 'none' ? 'none' : 'auto',
   );
+  const subtitleLimit = preferences.maximumSubtitlesPerDownload ?? 2;
+  const subtitleChoice = subtitleLimit === 0 ? 'none' : requestedSubtitleChoice;
   const [candidateSnapshots, setCandidateSnapshots] = useState<readonly MobileDownloadCandidateSnapshotV1[]>(
     getMobileDownloadCandidateSnapshotsV1,
   );
   const [repositoryJobs, setRepositoryJobs] = useState<MobileDownloadJobV1[]>(() => readMobileDownloadRepositoryV1().jobs);
   const [repositoryAssets, setRepositoryAssets] = useState<MobileDownloadAssetV1[]>(() => readMobileDownloadRepositoryV1().assets);
   const [subtitles, setSubtitles] = useState<MobileDownloadSubtitleDiscoveryV1>(EMPTY_SUBTITLES);
-  const [selectedSubtitleIds, setSelectedSubtitleIds] = useState<string[]>([]);
+  const [subtitleSelection, setSelectedSubtitleIds] = useState<string[]>([]);
   const [starting, setStarting] = useState(false);
+  const [, refreshCandidateWait] = useState(0);
   const [choosingStorage, setChoosingStorage] = useState(false);
   const [validatedStorageTargetId, setValidatedStorageTargetId] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
@@ -124,9 +129,25 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
       candidateSnapshots,
       destination,
       selectedSourceId,
+      preferences.preferredQuality,
     )
     : null;
-  const sourceResolutionFailure = target ? getMobileDownloadSourceResolutionFailureV1(target.itemKey) : null;
+  const legacyCandidate = target && !selectedCandidate
+    ? selectMobileDownloadCandidateForItemV1(target.itemKey, transferMethod, candidateSnapshots, destination, selectedSourceId)
+    : null;
+  const pendingCandidate = selectedCandidate ?? legacyCandidate;
+  const candidateWaitMs = visible && target && pendingCandidate
+    ? getHlsDownloadCandidateWaitMsV1(target.itemKey, pendingCandidate, preferences.preferredQuality, candidateSnapshots)
+    : 0;
+  const sourceResolutionFailure = target && !selectedCandidate && candidateWaitMs === 0
+    ? legacyCandidate ? HLS_DOWNLOAD_AUDIO_MISSING_MESSAGE : getMobileDownloadSourceResolutionFailureV1(target.itemKey)
+    : null;
+
+  useEffect(() => {
+    if (candidateWaitMs <= 0) return;
+    const timer = setTimeout(() => refreshCandidateWait((revision) => revision + 1), candidateWaitMs);
+    return () => clearTimeout(timer);
+  }, [candidateWaitMs, candidateSnapshots, pendingCandidate?.candidate.candidateId]);
 
   useEffect(() => {
     if (!visible) return;
@@ -149,8 +170,11 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
       getMobileDownloadCandidateSnapshotsV1(),
       destination,
       sourceId,
+      getMobileDownloadPreferencesV1().preferredQuality,
     );
-    setStep(intent?.autoReturnIssued && ready ? 'ready' : 'options');
+    if (intent?.autoReturnIssued && ready) setStep('ready');
+    else if (intent?.autoReturnIssued && getMobileDownloadSourceResolutionFailureV1(target.itemKey)) setStep('prepare');
+    else setStep('options');
   }, [visible, target?.itemKey]);
 
   useEffect(() => {
@@ -196,9 +220,10 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
         candidateSnapshots,
         destination,
         entry.candidate.sourceId,
+        preferences.preferredQuality,
       ))
       .map((entry) => entry.candidate.sourceId),
-  ), [candidateSnapshots, destination, target?.itemKey, transferMethod]);
+  ), [candidateSnapshots, destination, preferences.preferredQuality, target?.itemKey, transferMethod]);
 
   useEffect(() => {
     let cancelled = false;
@@ -236,15 +261,24 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
     () => tracksForSubtitleChoice(subtitles, subtitleChoice),
     [subtitleChoice, subtitles],
   );
+  const selectedSubtitleIds = useMemo(() => subtitleSelection
+    .filter((id) => eligibleSubtitleTracks.some((track) => track.id === id))
+    .slice(0, subtitleLimit), [eligibleSubtitleTracks, subtitleLimit, subtitleSelection]);
+
+  useEffect(() => {
+    setSelectedSubtitleIds((current) => current.length > subtitleLimit ? current.slice(0, subtitleLimit) : current);
+  }, [subtitleLimit]);
+
   const subtitleCheckPending = Boolean(selectedCandidate)
     && subtitleChoice !== 'none'
     && (subtitles.state === 'idle' || subtitles.state === 'checking');
 
   const toggleSubtitleSelection = (id: string) => {
     setSelectedSubtitleIds((current) => {
-      if (current.includes(id)) return current.filter((selectedId) => selectedId !== id);
-      if (current.length >= 2) return current;
-      return [...current, id];
+      const selected = current.slice(0, subtitleLimit);
+      if (selected.includes(id)) return selected.filter((selectedId) => selectedId !== id);
+      if (selected.length >= subtitleLimit) return selected;
+      return [...selected, id];
     });
   };
 
@@ -313,12 +347,29 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
 
   const handleStart = async () => {
     if (!target || !selectedCandidate || needsEpisode || starting || duplicateJob || !storageReady) return;
+    const currentSnapshots = getMobileDownloadCandidateSnapshotsV1();
+    const currentPreferences = getMobileDownloadPreferencesV1();
+    const selection = selectMobileDownloadCandidateForItemV1(
+      target.itemKey, transferMethod, currentSnapshots, destination, selectedSourceId, currentPreferences.preferredQuality,
+    );
+    if (currentPreferences.preferredQuality !== preferences.preferredQuality
+      || !selection || selection.candidate.candidateId !== selectedCandidate.candidate.candidateId) {
+      setPreferences(currentPreferences);
+      setCandidateSnapshots(currentSnapshots);
+      if (!selection) setStep('prepare');
+      return;
+    }
+    if ((currentPreferences.maximumSubtitlesPerDownload ?? 2) !== subtitleLimit) {
+      setPreferences(currentPreferences);
+      return;
+    }
+    if (getHlsDownloadCandidateWaitMsV1(target.itemKey, selection, currentPreferences.preferredQuality, currentSnapshots) > 0) return;
     setStarting(true);
     setStartError(null);
     try {
       await startMobileDownloadFromSelectionV1({
         target,
-        selection: selectedCandidate,
+        selection,
         preferences,
         selectedSubtitleAssetIds: selectedSubtitleIds,
       });
@@ -432,12 +483,16 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
       </View>
 
       <Text accessibilityRole="header" style={[styles.groupTitle, { color: theme.text }]}>Subtitles</Text>
-      <View style={styles.choiceGrid}>
-        <ChoicePill label="Automatic" icon="chatbox-ellipses-outline" selected={subtitleChoice === 'auto'} onPress={() => setSubtitleChoice('auto')} theme={theme} />
-        <ChoicePill label="SubDL" icon="language-outline" selected={subtitleChoice === 'subdl'} onPress={() => setSubtitleChoice('subdl')} theme={theme} />
-        <ChoicePill label="Wyzie" icon="language-outline" selected={subtitleChoice === 'wyzie'} onPress={() => setSubtitleChoice('wyzie')} theme={theme} />
-        <ChoicePill label="None" icon="remove-circle-outline" selected={subtitleChoice === 'none'} onPress={() => setSubtitleChoice('none')} theme={theme} />
-      </View>
+      {subtitleLimit === 0 ? (
+        <Text style={[styles.description, { color: theme.textSecondary }]}>Downloads are set to start without subtitles. You can change the limit in Settings → Downloads.</Text>
+      ) : (
+        <View style={styles.choiceGrid}>
+          <ChoicePill label="Automatic" icon="chatbox-ellipses-outline" selected={subtitleChoice === 'auto'} onPress={() => setSubtitleChoice('auto')} theme={theme} />
+          <ChoicePill label="SubDL" icon="language-outline" selected={subtitleChoice === 'subdl'} onPress={() => setSubtitleChoice('subdl')} theme={theme} />
+          <ChoicePill label="Wyzie" icon="language-outline" selected={subtitleChoice === 'wyzie'} onPress={() => setSubtitleChoice('wyzie')} theme={theme} />
+          <ChoicePill label="None" icon="remove-circle-outline" selected={subtitleChoice === 'none'} onPress={() => setSubtitleChoice('none')} theme={theme} />
+        </View>
+      )}
 
       {duplicateJob ? (
         <StatusCard
@@ -517,7 +572,7 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
           <View style={styles.subtitleSectionHeader}>
             <View style={styles.subtitleSectionCopy}>
               <Text accessibilityRole="header" style={[styles.groupTitle, { color: theme.text }]}>Subtitle tracks</Text>
-              <Text style={[styles.subtitleHint, { color: theme.textSecondary }]}>Choose up to 2 · {selectedSubtitleIds.length} selected</Text>
+              <Text style={[styles.subtitleHint, { color: theme.textSecondary }]}>Choose up to {subtitleLimit} · {selectedSubtitleIds.length} selected</Text>
             </View>
             {selectedSubtitleIds.length > 0 ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Clear subtitle selection" onPress={() => setSelectedSubtitleIds([])} hitSlop={8}>
@@ -528,7 +583,7 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
           <View style={styles.subtitleOptionGrid}>
             {eligibleSubtitleTracks.map((track) => {
               const selected = selectedSubtitleIds.includes(track.id);
-              const disabled = !selected && selectedSubtitleIds.length >= 2;
+              const disabled = !selected && selectedSubtitleIds.length >= subtitleLimit;
               return (
                 <Pressable
                   key={track.id}
@@ -585,13 +640,14 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
   );
 
   const primaryDisabled = !storageReady || needsEpisode || Boolean(duplicateJob) || !capability.available
-    || starting || (step === 'ready' && (subtitleCheckPending || !selectedCandidate));
+    || starting || (step === 'ready' && (subtitleCheckPending || !selectedCandidate || candidateWaitMs > 0));
 
   const primaryLabel = step === 'options'
     ? storageChecking ? 'Checking storage…' : !storageReady ? 'Choose storage folder' : 'Continue'
     : step === 'prepare'
       ? selectedCandidate ? 'Ready' : 'Prepare'
-      : starting ? 'Starting…' : duplicateJob ? 'Already active' : 'Start Download';
+      : starting ? 'Starting…' : duplicateJob ? 'Already active'
+        : candidateWaitMs > 0 ? 'Checking audio…' : 'Start Download';
 
   const primaryAction = step === 'options'
     ? handleOptionsContinue
@@ -646,12 +702,12 @@ export function DownloadModal({ visible, onClose, target, onResolveSource }: Dow
             <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
               {step === 'options' ? renderOptions() : step === 'prepare' ? renderPrepare() : renderReady()}
 
-              {startError ? (
+              {startError || (step === 'ready' && sourceResolutionFailure) ? (
                 <StatusCard
                   icon="alert-circle-outline"
                   color={theme.danger}
                   title="Download needs attention"
-                  detail={startError}
+                  detail={startError ?? sourceResolutionFailure ?? ''}
                   theme={theme}
                 />
               ) : null}

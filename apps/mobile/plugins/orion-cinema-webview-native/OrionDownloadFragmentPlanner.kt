@@ -20,6 +20,36 @@ internal data class OrionHlsMasterSelection(
   val audioPlaylistUrl: String?,
 )
 
+internal enum class OrionHlsCompanionRequirement { NONE, EXTERNAL, INCOMPLETE }
+
+internal data class OrionHlsVariantRelationship(
+  val declaration: Int,
+  val playlistUrl: String,
+  val height: Int?,
+  val audioGroup: String?,
+)
+
+internal data class OrionHlsAudioRelationship(
+  val declaration: Int,
+  val playlistUrl: String,
+  val audioGroup: String,
+)
+
+internal data class OrionHlsVariantEvidence(
+  val selection: OrionHlsMasterSelection,
+  val variant: OrionHlsVariantRelationship,
+  val audioRendition: OrionHlsAudioRelationship?,
+  val companion: OrionHlsCompanionRequirement,
+  val defaultAudio: Boolean?,
+)
+
+internal data class OrionHlsMasterEvidence(
+  val choices: Map<String, OrionHlsVariantEvidence>,
+  val variants: List<OrionHlsVariantRelationship>,
+  val audioRenditions: List<OrionHlsAudioRelationship>,
+  val inBandAudioGroups: Set<String>,
+)
+
 internal data class OrionHlsMediaPlan(
   val fragments: List<OrionFragmentRequest>,
   val endList: Boolean,
@@ -63,15 +93,38 @@ internal object OrionDownloadFragmentPlanner {
     baseUrl: String,
     body: String,
     requestedQuality: String,
-  ): OrionHlsMasterSelection? {
+  ): OrionHlsMasterSelection? =
+    parseHlsMaster(baseUrl, body)?.let { selectHlsVariant(baseUrl, it, requestedQuality).selection }
+
+  internal fun inspectHlsMaster(baseUrl: String, body: String): OrionHlsMasterEvidence? {
+    val master = parseHlsMaster(baseUrl, body) ?: return null
+    val choices = listOf("best", "1080p", "720p", "480p").associateWith { quality ->
+      selectHlsVariant(baseUrl, master, quality)
+    }
+    return OrionHlsMasterEvidence(
+      choices,
+      master.variants.map(HlsVariant::relationship),
+      master.audioGroups.values.flatten().mapNotNull { it.relationship(baseUrl) },
+      master.audioGroups.filterValues { rows -> rows.any { it.uri == null } && rows.none { !it.uri.isNullOrBlank() } }.keys,
+    )
+  }
+
+  private fun parseHlsMaster(baseUrl: String, body: String): HlsMaster? {
     val lines = body.lineSequence().map(::normalizeHlsLine).filter(String::isNotEmpty).toList()
-    val audioGroups = linkedMapOf<String, MutableList<Map<String, String>>>()
-    lines.filter { it.startsWith("#EXT-X-MEDIA:", ignoreCase = true) }.forEach { line ->
+    val audioGroups = linkedMapOf<String, MutableList<HlsAudioDeclaration>>()
+    val firstRewrittenAudioGroups = linkedMapOf<String, String>()
+    lines.forEachIndexed { index, line ->
+      if (!line.startsWith("#EXT-X-MEDIA:", ignoreCase = true)) return@forEachIndexed
       val attributes = parseAttributeList(line.substringAfter(':'))
-      if (attributes["TYPE"]?.equals("AUDIO", ignoreCase = true) != true) return@forEach
-      val groupId = attributes["GROUP-ID"] ?: return@forEach
-      if (attributes["URI"].isNullOrBlank()) return@forEach
-      audioGroups.getOrPut(groupId) { mutableListOf() }.add(attributes)
+      if (line.contains("TYPE=AUDIO", ignoreCase = true)) {
+        // The gateway retains the first AUDIO row it finds for a resolved URI.
+        val rewriteUrl = GATEWAY_AUDIO_URI.find(line)?.groupValues?.get(1)?.let { resolve(baseUrl, it) }
+        rewriteUrl?.let { firstRewrittenAudioGroups.putIfAbsent(it, attributes["GROUP-ID"].orEmpty()) }
+      }
+      if (attributes["TYPE"]?.equals("AUDIO", ignoreCase = true) != true) return@forEachIndexed
+      val groupId = attributes["GROUP-ID"] ?: return@forEachIndexed
+      val declaration = HlsAudioDeclaration(index, groupId, attributes["URI"], attributes["DEFAULT"]?.equals("YES", ignoreCase = true) == true)
+      audioGroups.getOrPut(groupId) { mutableListOf() }.add(declaration)
     }
 
     val variants = mutableListOf<HlsVariant>()
@@ -90,20 +143,38 @@ internal object OrionDownloadFragmentPlanner {
       if (resolved != null) {
         val height = attributes["RESOLUTION"]?.substringAfter('x', "")?.toIntOrNull()
         val bandwidth = attributes["BANDWIDTH"]?.toLongOrNull() ?: 0L
-        variants.add(HlsVariant(resolved, height, bandwidth, attributes["AUDIO"]))
+        variants.add(HlsVariant(index, resolved, height, bandwidth, attributes["AUDIO"]))
       }
       index = uriIndex + 1
     }
-    if (variants.isEmpty()) return null
+    return if (variants.isEmpty()) null else HlsMaster(variants, audioGroups, firstRewrittenAudioGroups)
+  }
 
-    val selected = chooseVariant(variants, requestedQuality)
-    val audio = selected.audioGroupId?.let { groupId ->
-      val choices = audioGroups[groupId].orEmpty()
-      val chosen = choices.firstOrNull { it["DEFAULT"]?.equals("YES", ignoreCase = true) == true }
-        ?: choices.firstOrNull()
-      chosen?.get("URI")?.let { resolve(baseUrl, it) }
+  private fun selectHlsVariant(baseUrl: String, master: HlsMaster, requestedQuality: String): OrionHlsVariantEvidence {
+    val selected = chooseVariant(master.variants, requestedQuality)
+    val renditions = selected.audioGroupId?.let { master.audioGroups[it] }.orEmpty()
+    // Preserve the gateway's existing default selection among URI-bearing renditions.
+    val external = renditions.filter { !it.uri.isNullOrBlank() }
+    val audio = external.firstOrNull { it.isDefault } ?: external.firstOrNull()
+    val audioRendition = audio?.relationship(baseUrl)
+    val firstVariant = master.variants.first { it.url == selected.url }
+    val companion = when {
+      firstVariant.audioGroupId != selected.audioGroupId || firstVariant.height != selected.height ->
+        OrionHlsCompanionRequirement.INCOMPLETE
+      selected.audioGroupId == null -> OrionHlsCompanionRequirement.NONE
+      audio == null && renditions.any { it.uri == null } -> OrionHlsCompanionRequirement.NONE
+      audioRendition == null -> OrionHlsCompanionRequirement.INCOMPLETE
+      master.firstRewrittenAudioGroups[audioRendition.playlistUrl] != audioRendition.audioGroup ->
+        OrionHlsCompanionRequirement.INCOMPLETE
+      else -> OrionHlsCompanionRequirement.EXTERNAL
     }
-    return OrionHlsMasterSelection(selected.url, audio)
+    return OrionHlsVariantEvidence(
+      OrionHlsMasterSelection(selected.url, audioRendition?.playlistUrl),
+      selected.relationship(),
+      audioRendition,
+      companion,
+      audio?.isDefault,
+    )
   }
 
   fun parseHlsMedia(baseUrl: String, body: String, role: String, allowAes128: Boolean = false): OrionHlsMediaPlan {
@@ -566,10 +637,31 @@ internal object OrionDownloadFragmentPlanner {
     null
   }
 
+  private val GATEWAY_AUDIO_URI = Regex("""URI="([^"]+)"""", RegexOption.IGNORE_CASE)
+
+  private data class HlsMaster(
+    val variants: List<HlsVariant>,
+    val audioGroups: Map<String, List<HlsAudioDeclaration>>,
+    val firstRewrittenAudioGroups: Map<String, String>,
+  )
+
+  private data class HlsAudioDeclaration(
+    val index: Int,
+    val group: String,
+    val uri: String?,
+    val isDefault: Boolean,
+  ) {
+    fun relationship(baseUrl: String): OrionHlsAudioRelationship? =
+      uri?.takeIf { it.isNotBlank() }?.let { resolve(baseUrl, it) }?.let { OrionHlsAudioRelationship(index, it, group) }
+  }
+
   private data class HlsVariant(
+    val index: Int,
     val url: String,
     val height: Int?,
     val bandwidth: Long,
     val audioGroupId: String?,
-  )
+  ) {
+    fun relationship() = OrionHlsVariantRelationship(index, url, height, audioGroupId)
+  }
 }

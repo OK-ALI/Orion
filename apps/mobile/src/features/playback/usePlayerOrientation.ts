@@ -150,5 +150,9 @@ export function usePlayerOrientation() {
     return syncOrientation().catch(() => {});
   }, [syncOrientation]);
 
-  return { isLandscape, toggleOrientation, releaseOrientation, entryReady, onPlayerLayout };
+  const isPlayerForeground = useCallback(() =>
+    mounted.current && focused.current && foreground.current && windowFocused.current
+    && AppState.currentState === 'active', []);
+
+  return { isLandscape, toggleOrientation, releaseOrientation, entryReady, onPlayerLayout, isPlayerForeground };
 }

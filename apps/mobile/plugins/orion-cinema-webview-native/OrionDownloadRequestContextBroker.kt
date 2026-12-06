@@ -2,11 +2,13 @@ package com.okali.orion.playback
 
 import android.net.Uri
 import android.os.StatFs
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.net.HttpURLConnection
 import java.net.Inet6Address
@@ -191,7 +193,7 @@ internal object OrionDownloadRequestContextBroker {
     executor.execute { preflightAndEmit(reactContext, context) }
   }
 
-  fun bindRequestContext(candidateId: String, jobId: String): BoundContextResult? {
+  fun bindRequestContext(candidateId: String, jobId: String, newJobQuality: String? = null): BoundContextResult? {
     val cleanJobId = jobId.trim().takeIf { it.matches(Regex("^[A-Za-z0-9._:-]{1,120}$")) } ?: return null
     synchronized(this) {
       cleanupExpiredLocked(System.currentTimeMillis())
@@ -199,10 +201,73 @@ internal object OrionDownloadRequestContextBroker {
       if (!context.canDownload()) return null
       if (context.preflightState != "ready" || !context.requestContextReady) return null
       if (context.boundJobId != null && context.boundJobId != cleanJobId) return null
+      // sourceId is the registered Orion descriptor ID carried by native capture.
+      // Preflight publishes topology under this same lock.
+      if (newJobQuality != null && context.resolvedKind == "hls" && context.sourceId == "vixsrc" &&
+        !admitsVixSrcHls(context, newJobQuality)
+      ) return null
+      if (context.boundJobId == null && context.resolvedKind == "hls" &&
+        cleanJobId.matches(Regex("mobdl-[a-z0-9]+-[a-z0-9]+"))
+      ) {
+        Log.i(DIAGNOSTIC_TAG, "stage=hls-candidate-bound jobId=$cleanJobId candidateId=${context.candidateId} source=${context.sourceId}")
+      }
       context.boundJobId = cleanJobId
       return BoundContextResult(context.requestContextId, context.expiresAt)
     }
   }
+
+  // Called only while holding the broker lock. Both validation and binding see one topology state.
+  private fun admitsVixSrcHls(context: CapturedContext, quality: String): Boolean {
+    val requestedHeight = when (quality) {
+      "best" -> null
+      "480p" -> 480
+      "720p" -> 720
+      "1080p" -> 1080
+      else -> return false
+    }
+    val evidence = context.hlsAdmissionEvidence ?: return false
+    val masters = contexts.values.asSequence()
+      .filter { it.captureSession === context.captureSession && it.sessionId == context.sessionId && it.sourceId == context.sourceId }
+      .mapNotNull { it.hlsAdmissionEvidence }
+      .filter { it["kind"] == "master" }
+      .toList()
+
+    val playlistIds = when (evidence["kind"]) {
+      "master" -> {
+        val choices = evidence["qualities"] as? Map<*, *> ?: return false
+        val path = choices[quality] as? Map<*, *> ?: return false
+        if (path["audio"] in setOf("missing", "audio-only") || path["audioCompanion"] != "reachable") return false
+        val playlistId = path["playlistId"] as? String ?: return false
+        val variantId = path["variantId"] as? String ?: return false
+        val groupId = path["audioGroupId"] as? String ?: return false
+        val renditionId = path["audioDeclarationId"] as? String ?: return false
+        val audioPlaylistId = path["audioRenditionId"] as? String ?: return false
+        if (hlsRows(evidence, "variants").none {
+          it["variantId"] == variantId && it["playlistId"] == playlistId && it["audioGroupId"] == groupId &&
+            it["requiresAudioCompanion"] == true && it["height"] == path["height"]
+        }) return false
+        if (hlsRows(evidence, "audioRenditions").none {
+          it["renditionId"] == renditionId && it["playlistId"] == audioPlaylistId && it["audioGroupId"] == groupId
+        }) return false
+        setOf(playlistId)
+      }
+      "media" -> {
+        if (evidence["audio"] != "multiplexed") return false
+        val ids = setOfNotNull(evidence["playlistId"] as? String, evidence["capturedPlaylistId"] as? String)
+        if (masters.any { master -> hlsRows(master, "audioRenditions").any { it["playlistId"] in ids } }) return false
+        ids
+      }
+      else -> return false
+    }
+    val heights = masters.flatMap { master ->
+      hlsRows(master, "variants").filter { it["playlistId"] in playlistIds }.map { it["height"] as? Number }
+    }.distinct()
+    val height = heights.singleOrNull()?.toDouble() ?: return false
+    return height > 0 && (requestedHeight == null || height == requestedHeight.toDouble())
+  }
+
+  private fun hlsRows(evidence: Map<*, *>, key: String): List<Map<*, *>> =
+    (evidence[key] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
 
   fun bindFreshRequestContext(candidateId: String, sessionId: String, jobId: String): BoundContextResult? {
     synchronized(this) {
@@ -362,9 +427,17 @@ internal object OrionDownloadRequestContextBroker {
       return
     }
 
+    var pendingHlsTopology: HlsEvidenceFactory? = null
     try {
-      val result = performPreflight(context)
-      if (context.opaqueProbe && result.resolvedKind !in setOf("hls", "dash")) {
+      val result = performPreflight(context) { topology ->
+        pendingHlsTopology = topology
+        finishAndEmit(
+          reactContext, context, state = "checking", reachability = "reachable", resolvedKind = "hls",
+          protection = "unknown", requiredBytes = null, reasonCode = null, reason = null,
+          freeBytes = null, hlsEvidence = topology(),
+        )
+      }
+      if (context.opaqueProbe && result.resolvedKind !in setOf("hls", "dash") && pendingHlsTopology == null) {
         synchronized(this) { removeLocked(context.candidateId) }
         tracePhysicalOnce(
           key = "${context.sessionId}:opaque-rejected",
@@ -374,7 +447,8 @@ internal object OrionDownloadRequestContextBroker {
       }
       val freeBytes = orionLibraryFreeBytes(reactContext)
       var state = result.state
-      var reasonCode = result.reasonCode
+      // Keep relationship diagnostics on the HLS candidate. The raw probe outcome is logged separately.
+      var reasonCode = hlsCandidateEventReasonCode(result.reasonCode, hasMasterTopology = pendingHlsTopology != null)
       var reason = result.reason
       if (state == "ready" && result.requiredBytes != null && freeBytes != null && result.requiredBytes > freeBytes) {
         state = "action-required"
@@ -394,6 +468,7 @@ internal object OrionDownloadRequestContextBroker {
         resumable = result.resumable,
         descendants = result.descendants,
         freeBytes = freeBytes,
+        hlsEvidence = result.hlsEvidence ?: pendingHlsTopology?.invoke(),
       )
     } catch (error: Throwable) {
       tracePhysicalOnce(
@@ -410,11 +485,12 @@ internal object OrionDownloadRequestContextBroker {
         requiredBytes = null,
         reasonCode = "preflight-unreachable",
         reason = "Orion could not verify this media request. Try playback again or choose another source.",
+        hlsEvidence = pendingHlsTopology?.invoke(),
       )
     }
   }
 
-  private fun performPreflight(context: CapturedContext): PreflightResult {
+  private fun performPreflight(context: CapturedContext, onHlsTopology: (HlsEvidenceFactory) -> Unit): PreflightResult {
     if (!isSafePublicHttpUrl(context.rawUrl)) {
       return PreflightResult.actionRequired("media-origin-not-public", "The media destination is outside Orion's public-network boundary.")
     }
@@ -428,18 +504,22 @@ internal object OrionDownloadRequestContextBroker {
           return PreflightResult.actionRequired("redirect-not-authorized", "The media request redirects outside its approved source boundary.")
         }
         connection.disconnect()
-        return performPreflightAt(context, redirect)
+        return performPreflightAt(context, redirect, onHlsTopology)
       }
-      return inspectResponse(context, connection, status, context.rawUrl)
+      return inspectResponse(context, connection, status, context.rawUrl, onHlsTopology)
     } finally {
       try { connection.disconnect() } catch (_: Throwable) {}
     }
   }
 
-  private fun performPreflightAt(context: CapturedContext, safeRedirectUrl: String): PreflightResult {
+  private fun performPreflightAt(
+    context: CapturedContext,
+    safeRedirectUrl: String,
+    onHlsTopology: (HlsEvidenceFactory) -> Unit,
+  ): PreflightResult {
     val connection = openConnection(context, safeRedirectUrl)
     return try {
-      inspectResponse(context, connection, connection.responseCode, safeRedirectUrl)
+      inspectResponse(context, connection, connection.responseCode, safeRedirectUrl, onHlsTopology)
     } finally {
       try { connection.disconnect() } catch (_: Throwable) {}
     }
@@ -450,6 +530,7 @@ internal object OrionDownloadRequestContextBroker {
     connection: HttpURLConnection,
     status: Int,
     effectiveUrl: String,
+    onHlsTopology: (HlsEvidenceFactory) -> Unit,
   ): PreflightResult {
     if (status == HttpURLConnection.HTTP_UNAUTHORIZED || status == HttpURLConnection.HTTP_FORBIDDEN) {
       return if (context.expiry == "time-bounded" || context.expiry == "session") {
@@ -512,6 +593,13 @@ internal object OrionDownloadRequestContextBroker {
       return PreflightResult.unsupported("invalid-dash-manifest", "The captured DASH response is not a valid manifest.")
     }
 
+    val hlsMaster = if (resolvedKind == "hls") {
+      OrionDownloadFragmentPlanner.inspectHlsMaster(effectiveUrl, body.orEmpty())
+    } else null
+    if (hlsMaster != null && context.canDownload()) {
+      onHlsTopology { hlsMasterEvidence(context, effectiveUrl, hlsMaster, emptyMap()) }
+    }
+
     val protection = detectProtection(resolvedKind, body)
     if (protection == "protected") {
       return PreflightResult.protected(resolvedKind, "protected-media", "This source uses protected media that Orion cannot download.")
@@ -535,10 +623,10 @@ internal object OrionDownloadRequestContextBroker {
         reason = "The manifest references media outside this source's approved request boundary.",
       )
     }
-    val mediaProbe = if (resolvedKind == "direct" && sampledBytes != null) {
-      probeDirectSample(effectiveUrl, contentType, sampledBytes)
-    } else {
-      probeFirstMedia(context, resolvedKind, effectiveUrl, body.orEmpty(), connection)
+    val mediaProbe = when {
+      resolvedKind == "direct" && sampledBytes != null -> probeDirectSample(effectiveUrl, contentType, sampledBytes)
+      resolvedKind == "hls" -> probeFirstHlsMedia(context, effectiveUrl, body.orEmpty(), hlsMaster)
+      else -> probeFirstMedia(context, resolvedKind, effectiveUrl, body.orEmpty(), connection)
     }
     tracePhysicalOnce(
       key = "${context.sessionId}:media-probe:${context.candidateId}",
@@ -561,6 +649,7 @@ internal object OrionDownloadRequestContextBroker {
         )
       ) {
         return PreflightResult.unsupported(mediaProbe.code, mediaProbe.reason ?: "This media response is not supported for safe offline playback.")
+          .copy(hlsEvidence = mediaProbe.hlsEvidence)
       }
       return PreflightResult(
         state = if (mediaProbe.code == "request-context-rejected") "expired" else "unreachable",
@@ -572,6 +661,7 @@ internal object OrionDownloadRequestContextBroker {
         descendants = emptySet(),
         reasonCode = mediaProbe.code,
         reason = mediaProbe.reason,
+        hlsEvidence = mediaProbe.hlsEvidence,
       )
     }
     val descendants = discovery.allowed + mediaProbe.urls
@@ -589,13 +679,25 @@ internal object OrionDownloadRequestContextBroker {
       descendants = descendants,
       reasonCode = null,
       reason = null,
+      hlsEvidence = mediaProbe.hlsEvidence,
     )
+  }
+
+  private enum class HlsAudio(val value: String) {
+    SEPARATE_PROBED("separate-probed"),
+    MULTIPLEXED("multiplexed"),
+    AUDIO_ONLY("audio-only"),
+    UNKNOWN("unknown"),
+    MISSING("missing"),
   }
 
   private data class MediaProbe(
     val urls: Set<String> = emptySet(),
     val code: String? = null,
     val reason: String? = null,
+    val audio: HlsAudio = HlsAudio.UNKNOWN,
+    val audioCompanionReachable: Boolean = false,
+    val hlsEvidence: WritableMap? = null,
   )
 
   private fun probeDirectSample(rawUrl: String, contentType: String, bytes: ByteArray): MediaProbe {
@@ -624,7 +726,6 @@ internal object OrionDownloadRequestContextBroker {
       val type = directConnection.contentType?.substringBefore(';')?.trim()?.lowercase(Locale.US).orEmpty()
       return probeDirectSample(rootUrl, type, readBoundedBytes(directConnection, 4096))
     }
-    if (kind == "hls") return probeFirstHlsMedia(context, rootUrl, manifest)
 
     val urls = linkedSetOf<String>()
     val plan = OrionDownloadFragmentPlanner.parseDash(rootUrl, manifest, "best")
@@ -651,6 +752,7 @@ internal object OrionDownloadRequestContextBroker {
 
   private data class HlsInitCompositionProbe(
     val composition: OrionHlsAvComposition.Result? = null,
+    val completeTrackInventory: Boolean = false,
     val code: String? = null,
     val reason: String? = null,
   )
@@ -659,6 +761,7 @@ internal object OrionDownloadRequestContextBroker {
     context: CapturedContext,
     plan: OrionHlsMediaPlan,
     urls: MutableSet<String>,
+    budget: HlsQualityProbeBudget?,
   ): HlsInitCompositionProbe {
     val init = plan.fragments.firstOrNull { it.role.endsWith("-init") }
       ?: return HlsInitCompositionProbe()
@@ -669,19 +772,35 @@ internal object OrionDownloadRequestContextBroker {
       )
     }
     urls.add(init.url)
-    val probe = probeChild(context, init.url, MAX_HLS_INIT_PROBE_BYTES, false, mediaBytes = true)
+    val probe = probeChild(context, init.url, MAX_HLS_INIT_PROBE_BYTES, false, mediaBytes = true, budget = budget)
       .let(::tolerateStrongAvMimeMismatch)
     if (probe.code != null) {
       return HlsInitCompositionProbe(code = probe.code, reason = probe.reason)
     }
     return HlsInitCompositionProbe(
       composition = OrionHlsAvComposition.inspectIsoBmffInit(probe.bytes),
+      completeTrackInventory = hasCompleteMovieBox(probe.bytes),
     )
+  }
+
+  // A partial moov box cannot prove an absent track.
+  private fun hasCompleteMovieBox(bytes: ByteArray): Boolean {
+    var offset = 0
+    while (offset <= bytes.size - 8) {
+      val size = (0..3).fold(0L) { value, index ->
+        (value shl 8) or (bytes[offset + index].toLong() and 0xffL)
+      }
+      if (size < 8 || size > bytes.size - offset) return false
+      if (String(bytes, offset + 4, 4, Charsets.US_ASCII) == "moov") return true
+      offset += size.toInt()
+    }
+    return false
   }
 
   private fun probeHlsAudioRendition(
     context: CapturedContext,
     audioUrl: String,
+    budget: HlsQualityProbeBudget?,
   ): MediaProbe {
     val urls = linkedSetOf<String>()
     if (!descendantAllowed(context, audioUrl)) {
@@ -691,7 +810,7 @@ internal object OrionDownloadRequestContextBroker {
       )
     }
     urls.add(audioUrl)
-    val playlist = probeChild(context, audioUrl, MAX_MANIFEST_BYTES, false)
+    val playlist = probeChild(context, audioUrl, MAX_MANIFEST_BYTES, false, budget = budget)
     if (playlist.code != null) return MediaProbe(code = playlist.code, reason = playlist.reason)
     val body = playlist.bytes.toString(Charsets.UTF_8)
     if (!OrionDownloadFragmentPlanner.isHlsPlaylistBody(body) ||
@@ -718,7 +837,7 @@ internal object OrionDownloadRequestContextBroker {
           reason = "The HLS audio key left the approved source boundary.",
         )
       }
-      val key = probeChild(context, keyUrl, 17, false)
+      val key = probeChild(context, keyUrl, 17, false, budget = budget)
       if (key.code != null || key.bytes.size != 16) {
         return MediaProbe(
           code = key.code ?: "hls-key-invalid",
@@ -728,7 +847,7 @@ internal object OrionDownloadRequestContextBroker {
       urls.add(keyUrl)
     }
 
-    val initProbe = probeHlsInitComposition(context, plan, urls)
+    val initProbe = probeHlsInitComposition(context, plan, urls, budget)
     if (initProbe.code != null) {
       return MediaProbe(code = initProbe.code, reason = initProbe.reason)
     }
@@ -752,7 +871,7 @@ internal object OrionDownloadRequestContextBroker {
       )
     }
     urls.add(fragment.url)
-    val media = probeChild(context, fragment.url, 4096, false, mediaBytes = true).let { audioProbe ->
+    val media = probeChild(context, fragment.url, 4096, false, mediaBytes = true, budget = budget).let { audioProbe ->
       tolerateStrongAvMimeMismatch(
         tolerateKeyedOpaqueMimeMismatch(audioProbe, plan.keyUrls.isNotEmpty()),
       )
@@ -772,18 +891,186 @@ internal object OrionDownloadRequestContextBroker {
       )
     }
 
-    return MediaProbe(urls)
+    val audioObserved = initComposition?.audio == true ||
+      (plan.keyUrls.isEmpty() && (signature == "aac-adts" || inspectHlsTransportTracks(media.bytes)?.audio == true))
+    return MediaProbe(urls, audio = if (audioObserved) HlsAudio.SEPARATE_PROBED else HlsAudio.UNKNOWN)
+  }
+
+  private data class HlsTransportTracks(val video: Boolean, val audio: Boolean)
+
+  // Use only complete single-packet program tables in the existing bounded sample.
+  // Unrecognized stream types and incomplete samples do not prove absence.
+  private fun inspectHlsTransportTracks(bytes: ByteArray): HlsTransportTracks? {
+    fun byte(offset: Int) = bytes[offset].toInt() and 0xff
+    fun word(offset: Int) = (byte(offset) shl 8) or byte(offset + 1)
+    val (start, stride) = when {
+      bytes.size > 376 && byte(0) == 0x47 && byte(188) == 0x47 && byte(376) == 0x47 -> 0 to 188
+      bytes.size > 388 && byte(4) == 0x47 && byte(196) == 0x47 && byte(388) == 0x47 -> 4 to 192
+      else -> return null
+    }
+    fun section(pid: Int, tableId: Int, minimumLength: Int): IntRange? {
+      for (packet in start..(bytes.size - 188) step stride) {
+        if (byte(packet) != 0x47 || (byte(packet + 1) and 0xe0) != 0x40 ||
+          (word(packet + 1) and 0x1fff) != pid
+        ) continue
+        val flags = byte(packet + 3)
+        if ((flags and 0xc0) != 0 || (flags and 0x10) == 0) continue
+        val limit = packet + 188
+        val payload = if ((flags and 0x20) != 0) packet + 5 + byte(packet + 4) else packet + 4
+        if (payload >= limit) continue
+        val begin = payload + 1 + byte(payload)
+        if (begin > limit - 8 || byte(begin) != tableId || (byte(begin + 1) and 0x80) == 0) continue
+        val length = word(begin + 1) and 0x0fff
+        val end = begin + 3 + length
+        if (length < minimumLength || end > limit || (byte(begin + 5) and 1) == 0 ||
+          byte(begin + 6) != 0 || byte(begin + 7) != 0
+        ) continue
+        return begin until (end - 4)
+      }
+      return null
+    }
+    val pat = section(0, 0, 9) ?: return null
+    val program = ((pat.first + 8)..(pat.last - 3) step 4).singleOrNull { word(it) != 0 } ?: return null
+    val pmt = section(word(program + 2) and 0x1fff, 2, 13) ?: return null
+    if (word(pmt.first + 3) != word(program)) return null
+    val streamTypes = mutableSetOf<Int>()
+    var stream = pmt.first + 12 + (word(pmt.first + 10) and 0x0fff)
+    while (stream <= pmt.last - 4) {
+      streamTypes.add(byte(stream))
+      stream += 5 + (word(stream + 3) and 0x0fff)
+    }
+    if (stream != pmt.last + 1) return null
+    return HlsTransportTracks(
+      video = streamTypes.any { it in setOf(0x01, 0x02, 0x10, 0x1b, 0x24) },
+      audio = streamTypes.any { it in setOf(0x03, 0x04, 0x0f, 0x11, 0x81, 0x87) },
+    )
   }
 
   private fun probeFirstHlsMedia(
     context: CapturedContext,
     rootUrl: String,
     manifest: String,
+    master: OrionHlsMasterEvidence?,
+  ): MediaProbe {
+    val best = master?.choices?.getValue("best")
+    val primary = probeHlsPath(context, rootUrl, manifest, best?.selection)
+    if (!context.canDownload()) return primary
+
+    if (master == null || best == null) {
+      val evidence = Arguments.createMap().apply {
+        putString("kind", "media")
+        putString("playlistId", hlsReference(context, "playlist", rootUrl))
+        if (context.rawUrl != rootUrl) putString("capturedPlaylistId", hlsReference(context, "playlist", context.rawUrl))
+        putString("audio", primary.audio.value)
+      }
+      return primary.copy(hlsEvidence = evidence)
+    }
+
+    // Supplemental probes never change readiness or the preflight allowlist.
+    val probes = mutableMapOf(best to primary)
+    val budget = HlsQualityProbeBudget()
+    for (variant in master.choices.values.distinct()) {
+      if (variant in probes || variant.companion == OrionHlsCompanionRequirement.INCOMPLETE ||
+        primary.code != null || !context.canDownload() || budget.timeoutMs() == 0
+      ) continue
+      try {
+        probes[variant] = probeHlsPath(context, rootUrl, manifest, variant.selection, budget)
+      } catch (_: Exception) {
+        // A timed-out or interrupted probe leaves the rendition unverified.
+      }
+    }
+    return primary.copy(hlsEvidence = hlsMasterEvidence(context, rootUrl, master, probes))
+  }
+
+  private fun hlsMasterEvidence(
+    context: CapturedContext,
+    rootUrl: String,
+    master: OrionHlsMasterEvidence,
+    probes: Map<OrionHlsVariantEvidence, MediaProbe>,
+  ): WritableMap {
+    fun groupId(group: String) = hlsReference(context, "group", "$rootUrl\n$group")
+    fun renditionId(rendition: OrionHlsAudioRelationship) =
+      hlsReference(context, "rendition", "$rootUrl\n${rendition.declaration}")
+    fun variantMap(variant: OrionHlsVariantRelationship): WritableMap = Arguments.createMap().apply {
+      putString("variantId", hlsReference(context, "variant", "$rootUrl\n${variant.declaration}"))
+      putString("playlistId", hlsReference(context, "playlist", variant.playlistUrl))
+      variant.height?.let { putInt("height", it) }
+      variant.audioGroup?.let { putString("audioGroupId", groupId(it)) }
+      putBoolean("requiresAudioCompanion", variant.audioGroup != null && variant.audioGroup !in master.inBandAudioGroups)
+    }
+
+    val qualities = Arguments.createMap()
+    for ((quality, choice) in master.choices) {
+      val probe = probes[choice]
+      val companion = when (choice.companion) {
+        OrionHlsCompanionRequirement.NONE -> "none"
+        OrionHlsCompanionRequirement.INCOMPLETE -> "unavailable"
+        OrionHlsCompanionRequirement.EXTERNAL -> when {
+          probe?.audioCompanionReachable == true -> "reachable"
+          probe?.code != null -> "unavailable"
+          else -> "unverified"
+        }
+      }
+      qualities.putMap(quality, variantMap(choice.variant).apply {
+        putString("audio", (probe?.audio ?: HlsAudio.UNKNOWN).value)
+        putString("audioCompanion", companion)
+        choice.audioRendition?.let {
+          putString("audioRenditionId", hlsReference(context, "playlist", it.playlistUrl))
+          putString("audioDeclarationId", renditionId(it))
+        }
+        choice.defaultAudio?.let { putBoolean("defaultAudio", it) }
+      })
+    }
+    val variants = Arguments.createArray()
+    (master.choices.values.map { it.variant } + master.variants).distinct().take(24)
+      .forEach { variants.pushMap(variantMap(it)) }
+    val renditions = Arguments.createArray()
+    val usedGroups = master.variants.mapNotNull { it.audioGroup }.toSet()
+    (master.choices.values.mapNotNull { it.audioRendition } + master.audioRenditions)
+      .distinct().filter { it.audioGroup in usedGroups }.take(48).forEach { rendition ->
+        renditions.pushMap(Arguments.createMap().apply {
+          putString("renditionId", renditionId(rendition))
+          putString("playlistId", hlsReference(context, "playlist", rendition.playlistUrl))
+          putString("audioGroupId", groupId(rendition.audioGroup))
+        })
+      }
+    return Arguments.createMap().apply {
+      putString("kind", "master")
+      putString("playlistId", hlsReference(context, "playlist", rootUrl))
+      putArray("variants", variants)
+      putArray("audioRenditions", renditions)
+      putMap("qualities", qualities)
+    }
+  }
+
+  private fun hlsReference(context: CapturedContext, kind: String, value: String): String =
+    sha256("${context.captureSession?.hlsReferenceSalt ?: context.requestContextId}\n$kind\n$value").take(24)
+
+  private class HlsQualityProbeBudget {
+    private val expiresAt = SystemClock.elapsedRealtime() + 1_800L
+    private var remainingRequests = 10
+
+    fun timeoutMs(): Int = (expiresAt - SystemClock.elapsedRealtime()).coerceIn(0L, 500L).toInt()
+
+    fun takeRequest(): Boolean {
+      if (remainingRequests == 0 || timeoutMs() == 0) return false
+      remainingRequests -= 1
+      return true
+    }
+  }
+
+  private fun probeHlsPath(
+    context: CapturedContext,
+    rootUrl: String,
+    manifest: String,
+    rootSelection: OrionHlsMasterSelection?,
+    budget: HlsQualityProbeBudget? = null,
   ): MediaProbe {
     val urls = linkedSetOf<String>()
     var playlistUrl = rootUrl
     var playlistBody = manifest
-    var separateAudioProven = false
+    var separateAudioAvailable = false
+    var separateAudioObserved = false
 
     repeat(MAX_HLS_PLAYLIST_DESCENT) { depth ->
       val shape = inspectHlsShape(playlistBody)
@@ -806,15 +1093,16 @@ internal object OrionDownloadRequestContextBroker {
         },
       )
 
-      val master = OrionDownloadFragmentPlanner.selectHlsMaster(playlistUrl, playlistBody, "best")
+      val master = if (depth == 0) rootSelection else OrionDownloadFragmentPlanner.selectHlsMaster(playlistUrl, playlistBody, "best")
       if (master != null) {
         master.audioPlaylistUrl?.let { audioUrl ->
-          val audioProbe = probeHlsAudioRendition(context, audioUrl)
+          val audioProbe = probeHlsAudioRendition(context, audioUrl, budget)
           if (audioProbe.code != null) {
             return MediaProbe(code = audioProbe.code, reason = audioProbe.reason)
           }
           urls.addAll(audioProbe.urls)
-          separateAudioProven = true
+          separateAudioAvailable = true
+          separateAudioObserved = audioProbe.audio == HlsAudio.SEPARATE_PROBED
         }
 
         val mediaUrl = master.videoPlaylistUrl
@@ -822,7 +1110,7 @@ internal object OrionDownloadRequestContextBroker {
           return MediaProbe(code = "descendant-origin-not-approved", reason = "The media request left the approved source boundary.")
         }
         urls.add(mediaUrl)
-        val playlist = probeChild(context, mediaUrl, MAX_MANIFEST_BYTES, false)
+        val playlist = probeChild(context, mediaUrl, MAX_MANIFEST_BYTES, false, budget = budget)
         if (playlist.code != null) return MediaProbe(code = playlist.code, reason = playlist.reason)
         val body = playlist.bytes.toString(Charsets.UTF_8)
         if (!OrionDownloadFragmentPlanner.isHlsPlaylistBody(body)) {
@@ -841,7 +1129,7 @@ internal object OrionDownloadRequestContextBroker {
         if (!descendantAllowed(context, keyUrl)) {
           return MediaProbe(code = "descendant-origin-not-approved", reason = "The media key left the approved source boundary.")
         }
-        val key = probeChild(context, keyUrl, 17, false)
+        val key = probeChild(context, keyUrl, 17, false, budget = budget)
         if (key.code != null) return MediaProbe(code = key.code, reason = key.reason)
         if (key.bytes.size != 16) {
           return MediaProbe(code = "hls-key-invalid", reason = "The source did not return a valid media key.")
@@ -849,12 +1137,13 @@ internal object OrionDownloadRequestContextBroker {
         urls.add(keyUrl)
       }
 
-      val initProbe = probeHlsInitComposition(context, plan, urls)
+      val initProbe = probeHlsInitComposition(context, plan, urls, budget)
       if (initProbe.code != null) return MediaProbe(code = initProbe.code, reason = initProbe.reason)
+      val onGatewayPath = depth == (if (rootSelection == null) 0 else 1)
       initProbe.composition?.let { composition ->
         val outcome = when {
           !composition.video && composition.audio -> "audio-only"
-          composition.video && !composition.audio && !separateAudioProven -> "video-only"
+          composition.video && !composition.audio && !separateAudioAvailable -> "video-only"
           else -> "ok"
         }
         tracePhysicalOnce(
@@ -864,7 +1153,7 @@ internal object OrionDownloadRequestContextBroker {
             append(" depth=").append(depth)
             append(" video=").append(composition.video)
             append(" audio=").append(composition.audio)
-            append(" separateAudio=").append(separateAudioProven)
+            append(" separateAudio=").append(separateAudioAvailable)
             append(" handlers=").append(composition.handlerCount)
             append(" outcome=").append(outcome)
           },
@@ -873,12 +1162,14 @@ internal object OrionDownloadRequestContextBroker {
           return MediaProbe(
             code = "hls-primary-media-audio-only",
             reason = "This HLS candidate exposed an audio-only rendition instead of the primary video.",
+            audio = if (onGatewayPath && initProbe.completeTrackInventory) HlsAudio.AUDIO_ONLY else HlsAudio.UNKNOWN,
           )
         }
-        if (composition.video && !composition.audio && !separateAudioProven) {
+        if (composition.video && !composition.audio && !separateAudioAvailable) {
           return MediaProbe(
             code = "hls-audio-track-missing",
             reason = "This HLS rendition is video-only and does not expose a matching audio track.",
+            audio = if (onGatewayPath && initProbe.completeTrackInventory) HlsAudio.MISSING else HlsAudio.UNKNOWN,
           )
         }
       }
@@ -889,7 +1180,7 @@ internal object OrionDownloadRequestContextBroker {
         return MediaProbe(code = "descendant-origin-not-approved", reason = "The media request left the approved source boundary.")
       }
       urls.add(fragment)
-      val media = probeChild(context, fragment, 4096, false, mediaBytes = true).let { probe ->
+      val media = probeChild(context, fragment, 4096, false, mediaBytes = true, budget = budget).let { probe ->
         val keyedTolerated = tolerateKeyedOpaqueMimeMismatch(probe, plan.keyUrls.isNotEmpty())
         tolerateStrongAvMimeMismatch(keyedTolerated)
       }
@@ -933,7 +1224,7 @@ internal object OrionDownloadRequestContextBroker {
             return MediaProbe(code = "descendant-origin-not-approved", reason = "The representative media request left the approved source boundary.")
           }
           urls.add(representative.url)
-          val representativeProbe = probeChild(context, representative.url, 4096, false, mediaBytes = true).let { probe ->
+          val representativeProbe = probeChild(context, representative.url, 4096, false, mediaBytes = true, budget = budget).let { probe ->
             val keyedTolerated = tolerateKeyedOpaqueMimeMismatch(probe, plan.keyUrls.isNotEmpty())
             tolerateStrongAvMimeMismatch(keyedTolerated)
           }
@@ -973,13 +1264,23 @@ internal object OrionDownloadRequestContextBroker {
             )
           }
         }
-        return MediaProbe(urls)
+        val transport = if (onGatewayPath && plan.keyUrls.isEmpty()) inspectHlsTransportTracks(media.bytes) else null
+        val videoObserved = initProbe.composition?.video == true || transport?.video == true
+        val muxed = initProbe.composition?.let { it.video && it.audio } == true
+          || transport?.let { it.video && it.audio } == true
+        val audio = when {
+          !onGatewayPath -> HlsAudio.UNKNOWN
+          separateAudioObserved && videoObserved -> HlsAudio.SEPARATE_PROBED
+          muxed -> HlsAudio.MULTIPLEXED
+          else -> HlsAudio.UNKNOWN
+        }
+        return MediaProbe(urls, audio = audio, audioCompanionReachable = onGatewayPath && separateAudioAvailable)
       }
 
       if (depth == MAX_HLS_PLAYLIST_DESCENT - 1) {
         return MediaProbe(code = "hls-nested-playlist-limit", reason = "The HLS stream nested too many playlist layers.")
       }
-      val nested = probeChild(context, fragment, MAX_MANIFEST_BYTES, false)
+      val nested = probeChild(context, fragment, MAX_MANIFEST_BYTES, false, budget = budget)
       if (nested.code != null) return MediaProbe(code = nested.code, reason = nested.reason)
       val nestedBody = nested.bytes.toString(Charsets.UTF_8)
       if (!OrionDownloadFragmentPlanner.isHlsPlaylistBody(nestedBody)) {
@@ -1001,16 +1302,24 @@ internal object OrionDownloadRequestContextBroker {
     val reason: String? = null,
   )
 
-  private fun probeChild(context: CapturedContext, rawUrl: String, maxBytes: Int, ranged: Boolean, mediaBytes: Boolean = false): ChildProbe {
+  private fun probeChild(
+    context: CapturedContext,
+    rawUrl: String,
+    maxBytes: Int,
+    ranged: Boolean,
+    mediaBytes: Boolean = false,
+    budget: HlsQualityProbeBudget? = null,
+  ): ChildProbe {
     var url = rawUrl
     repeat(4) {
       if (!descendantAllowed(context, url)) {
         return ChildProbe(code = "descendant-origin-not-approved", reason = "The media request left the approved source boundary.")
       }
+      if (budget?.takeRequest() == false) return ChildProbe(code = "hls-quality-probe-budget")
       val request = authorizedRequestFor(context, url)
       val connection = OrionDownloadAuthorizedHttp.openRequest(request, if (ranged) 0 else null, if (ranged) 4095 else null)
-      connection.connectTimeout = CONNECT_TIMEOUT_MS
-      connection.readTimeout = READ_TIMEOUT_MS
+      connection.connectTimeout = budget?.timeoutMs()?.coerceAtLeast(1) ?: CONNECT_TIMEOUT_MS
+      connection.readTimeout = budget?.timeoutMs()?.coerceAtLeast(1) ?: READ_TIMEOUT_MS
       try {
         val status = connection.responseCode
         if (status in 300..399) {
@@ -1039,6 +1348,7 @@ internal object OrionDownloadRequestContextBroker {
           val output = java.io.ByteArrayOutputStream()
           val buffer = ByteArray(4096)
           while (output.size() < maxBytes) {
+            if (budget?.timeoutMs() == 0) return ChildProbe(code = "hls-quality-probe-budget")
             val read = input.read(buffer, 0, min(buffer.size, maxBytes - output.size()))
             if (read <= 0) break
             output.write(buffer, 0, read)
@@ -1187,6 +1497,7 @@ internal object OrionDownloadRequestContextBroker {
     resumable: Boolean = false,
     descendants: Set<String> = emptySet(),
     freeBytes: Long? = orionLibraryFreeBytes(reactContext),
+    hlsEvidence: WritableMap? = null,
   ) {
     val checkedAt = System.currentTimeMillis()
     synchronized(this) {
@@ -1198,6 +1509,7 @@ internal object OrionDownloadRequestContextBroker {
       current.requestContextReady = state == "ready"
       current.resumable = resumable
       current.requiredBytes = requiredBytes
+      if (context.sourceId == "vixsrc") current.hlsAdmissionEvidence = hlsEvidence?.toHashMap()
       current.authorizedUrls.clear()
       if (state == "ready") {
         normalizeHttpUrl(context.rawUrl)?.let(current.authorizedUrls::add)
@@ -1229,6 +1541,7 @@ internal object OrionDownloadRequestContextBroker {
       if (reasonCode == null) putNull("reasonCode") else putString("reasonCode", reasonCode)
       if (reason == null) putNull("reason") else putString("reason", reason.take(180))
       putDouble("checkedAt", checkedAt.toDouble())
+      hlsEvidence?.let { putMap("hlsEvidence", it) }
     }
     val payload = Arguments.createMap().apply {
       putInt("schemaVersion", 1)
@@ -1958,6 +2271,7 @@ internal class OrionDownloadCaptureSession(
   val captureEnabled: Boolean,
   val downloadAllowed: Boolean = false,
 ) {
+  val hlsReferenceSalt: String = UUID.randomUUID().toString()
   @Volatile var active = true
   @Volatile var revoked = false
   fun matches(source: String, session: String): Boolean =
@@ -1992,12 +2306,25 @@ internal data class CapturedContext(
   var requestContextReady: Boolean = false,
   var resumable: Boolean = false,
   var requiredBytes: Long? = null,
+  var hlsAdmissionEvidence: Map<String, Any?>? = null,
   val downloadAllowed: Boolean = false,
   val captureSession: OrionDownloadCaptureSession? = null,
 ) {
   fun canDownload(): Boolean = downloadAllowed && captureSession?.let {
     !it.revoked && it.captureEnabled && it.downloadAllowed && it.matches(sourceId, sessionId)
   } == true
+}
+
+private typealias HlsEvidenceFactory = () -> WritableMap
+
+internal fun hlsCandidateEventReasonCode(reasonCode: String?, hasMasterTopology: Boolean): String? {
+  if (!hasMasterTopology) return reasonCode
+  return when (reasonCode) {
+    "hls-audio-track-missing",
+    "hls-primary-media-audio-only",
+    "hls-audio-rendition-invalid" -> "hls-audio-relationship-unavailable"
+    else -> reasonCode
+  }
 }
 
 private data class PreflightResult(
@@ -2010,6 +2337,7 @@ private data class PreflightResult(
   val descendants: Set<String>,
   val reasonCode: String?,
   val reason: String?,
+  val hlsEvidence: WritableMap? = null,
 ) {
   companion object {
     fun unsupported(code: String, reason: String) = PreflightResult("unsupported", "reachable", "unknown", "unknown", null, false, emptySet(), code, reason)
