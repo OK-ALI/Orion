@@ -121,6 +121,51 @@ class OrionGoogleDriveProfileStoreModule(
     }
   }
 
+  /**
+   * Read-only Google account storage quota. The existing drive.appdata scope
+   * is sufficient for Drive about.get; no broader Drive permission is needed.
+   * Quota values cross the bridge as decimal strings to avoid integer loss.
+   */
+  @ReactMethod
+  fun getStorageQuota(accountEmail: String, promise: Promise) {
+    val email = accountEmail.trim()
+    if (email.isEmpty()) {
+      promise.reject("GOOGLE_DRIVE_PROFILE_ARGUMENT_INVALID", "A Google account is required.")
+      return
+    }
+
+    ioExecutor.execute {
+      try {
+        val token = requireToken(email)
+        val fields = urlEncode("storageQuota(limit,usage,usageInDrive,usageInDriveTrash)")
+        val response = executeRequest(
+          URL("$DRIVE_API/about?fields=$fields"),
+          "GET",
+          token,
+          stage = "storage-quota",
+        )
+        val quota = JSONObject(response.body).optJSONObject("storageQuota")
+          ?: throw IllegalStateException("GOOGLE_DRIVE_STORAGE_QUOTA_INVALID")
+        val usageBytes = quota.optString("usage").toLongOrNull()
+          ?.takeIf { it >= 0L }
+          ?: throw IllegalStateException("GOOGLE_DRIVE_STORAGE_QUOTA_INVALID")
+        val limitBytes = quota.optString("limit").toLongOrNull()?.takeIf { it > 0L }
+        val usageInDriveBytes = quota.optString("usageInDrive").toLongOrNull()?.takeIf { it >= 0L }
+        val usageInDriveTrashBytes = quota.optString("usageInDriveTrash").toLongOrNull()?.takeIf { it >= 0L }
+
+        val result = Arguments.createMap().apply {
+          putString("usageBytes", usageBytes.toString())
+          if (limitBytes == null) putNull("limitBytes") else putString("limitBytes", limitBytes.toString())
+          if (usageInDriveBytes == null) putNull("usageInDriveBytes") else putString("usageInDriveBytes", usageInDriveBytes.toString())
+          if (usageInDriveTrashBytes == null) putNull("usageInDriveTrashBytes") else putString("usageInDriveTrashBytes", usageInDriveTrashBytes.toString())
+        }
+        promise.resolve(result)
+      } catch (error: Throwable) {
+        rejectPromise(promise, error)
+      }
+    }
+  }
+
   @ReactMethod
   fun writePortableProfile(
     accountEmail: String,
@@ -503,19 +548,44 @@ class OrionGoogleDriveProfileStoreModule(
     if (revisionTag == null) putNull("revisionTag") else putString("revisionTag", revisionTag)
   }
 
+  private fun driveErrorReason(responseBody: String): String? {
+    if (responseBody.isBlank()) return null
+    return try {
+      val errors = JSONObject(responseBody).optJSONObject("error")?.optJSONArray("errors")
+        ?: return null
+      for (index in 0 until errors.length()) {
+        val reason = errors.optJSONObject(index)?.optString("reason")?.trim()
+        if (!reason.isNullOrEmpty()) return reason
+      }
+      null
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
   private fun rejectPromise(promise: Promise, error: Throwable) {
     if (error is DriveHttpException) {
+      val reason = driveErrorReason(error.responseBody)
       val code = when (error.status) {
         401 -> "GOOGLE_DRIVE_REAUTH_REQUIRED"
-        403 -> "GOOGLE_DRIVE_PROFILE_FORBIDDEN"
+        403 -> when (reason) {
+          "storageQuotaExceeded" -> "GOOGLE_DRIVE_PROFILE_STORAGE_QUOTA_EXCEEDED"
+          "rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "sharingRateLimitExceeded" -> "GOOGLE_DRIVE_PROFILE_RATE_LIMITED"
+          else -> "GOOGLE_DRIVE_PROFILE_FORBIDDEN"
+        }
         404 -> "GOOGLE_DRIVE_PROFILE_NOT_FOUND"
         412 -> "GOOGLE_DRIVE_PROFILE_CONFLICT"
         429 -> "GOOGLE_DRIVE_PROFILE_RATE_LIMITED"
         in 500..599 -> "GOOGLE_DRIVE_PROFILE_TEMPORARY"
         else -> "GOOGLE_DRIVE_PROFILE_HTTP_ERROR"
       }
-      Log.w(LOG_TAG, "PortableProfileV3 transport failure code=$code http=${error.status} stage=${error.stage}")
-      promise.reject(code, "Google Drive profile storage returned HTTP ${error.status}.")
+      if (error.stage == "storage-quota") {
+        Log.w(LOG_TAG, "Google storage quota request failed code=$code http=${error.status} stage=${error.stage}")
+        promise.reject(code, "Google Drive storage details could not be loaded.")
+      } else {
+        Log.w(LOG_TAG, "PortableProfileV3 transport failure code=$code http=${error.status} stage=${error.stage}")
+        promise.reject(code, "Google Drive profile storage returned HTTP ${error.status}.")
+      }
       return
     }
 
@@ -529,6 +599,7 @@ class OrionGoogleDriveProfileStoreModule(
       "GOOGLE_DRIVE_PROFILE_LIST_UNSTABLE" -> "GOOGLE_DRIVE_PROFILE_TEMPORARY"
       "GOOGLE_DRIVE_PROFILE_DUPLICATE" -> "GOOGLE_DRIVE_PROFILE_DUPLICATE"
       "GOOGLE_DRIVE_PROFILE_CONDITIONAL_UNAVAILABLE" -> "GOOGLE_DRIVE_PROFILE_CONDITIONAL_UNAVAILABLE"
+      "GOOGLE_DRIVE_STORAGE_QUOTA_INVALID" -> "GOOGLE_DRIVE_STORAGE_QUOTA_UNAVAILABLE"
       "GOOGLE_DRIVE_PROFILE_REVISION_INVALID" -> "GOOGLE_DRIVE_PROFILE_ARGUMENT_INVALID"
       else -> "GOOGLE_DRIVE_PROFILE_IO_FAILED"
     }

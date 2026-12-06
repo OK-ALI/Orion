@@ -25,7 +25,22 @@ type NativeWriteResult =
   | { state: 'written'; revisionTag: string; remoteModifiedAt: number | null }
   | { state: 'conflict'; revisionTag: string | null };
 
+interface NativeStorageQuotaResult {
+  usageBytes: string;
+  limitBytes: string | null;
+  usageInDriveBytes: string | null;
+  usageInDriveTrashBytes: string | null;
+}
+
+export interface GoogleDriveStorageQuota {
+  usageBytes: number;
+  limitBytes: number | null;
+  usageInDriveBytes: number | null;
+  usageInDriveTrashBytes: number | null;
+}
+
 interface OrionGoogleDriveProfileStoreNativeModule {
+  getStorageQuota(accountEmail: string): Promise<NativeStorageQuotaResult>;
   readPortableProfile(accountEmail: string, profileKey: string): Promise<NativeReadResult>;
   writePortableProfile(
     accountEmail: string,
@@ -55,6 +70,8 @@ const KNOWN_CLOUD_FAILURE_CODES = new Set([
   'GOOGLE_DRIVE_PROFILE_ARGUMENT_INVALID',
   'GOOGLE_DRIVE_PROFILE_IO_FAILED',
   'GOOGLE_DRIVE_PROFILE_HTTP_ERROR',
+  'GOOGLE_DRIVE_PROFILE_STORAGE_QUOTA_EXCEEDED',
+  'GOOGLE_DRIVE_STORAGE_QUOTA_UNAVAILABLE',
 ]);
 
 export function getGoogleDriveCloudFailureCode(error: unknown): string {
@@ -67,16 +84,28 @@ export function getGoogleDriveCloudFailureCode(error: unknown): string {
 
 export function describeGoogleDriveCloudFailure(domainLabel: string, error: unknown): string {
   const code = getGoogleDriveCloudFailureCode(error);
+  if (code === 'GOOGLE_DRIVE_PROFILE_STORAGE_QUOTA_EXCEEDED') {
+    return `Google storage is full. ${domainLabel} could not be saved to Orion Cloud. Your local data was not changed. Free up Google storage, then try again.`;
+  }
+  if (code === 'GOOGLE_DRIVE_STORAGE_QUOTA_UNAVAILABLE') {
+    return `Google storage details could not be loaded while checking ${domainLabel}. Your local data was not changed.`;
+  }
   if (code === 'GOOGLE_DRIVE_PROFILE_DUPLICATE') {
     return `Orion found more than one cloud profile copy while checking ${domainLabel}. Sync is paused instead of choosing one automatically.`;
   }
   if (code === 'GOOGLE_DRIVE_PROFILE_INVALID' || code === 'GOOGLE_DRIVE_PROFILE_TOO_LARGE') {
     return `Orion Cloud data for ${domainLabel} could not be validated safely. Your local data was not changed.`;
   }
-  if (code === 'GOOGLE_DRIVE_REAUTH_REQUIRED' || code === 'GOOGLE_DRIVE_PROFILE_FORBIDDEN') {
+  if (code === 'GOOGLE_DRIVE_REAUTH_REQUIRED') {
     return `Orion Cloud authorization could not be refreshed for ${domainLabel}. Your local data was not changed.`;
   }
-  if (code === 'GOOGLE_DRIVE_PROFILE_RATE_LIMITED' || code === 'GOOGLE_DRIVE_PROFILE_TEMPORARY' || code === 'GOOGLE_DRIVE_PROFILE_IO_FAILED' || code === 'GOOGLE_DRIVE_PROFILE_NOT_FOUND' || code === 'GOOGLE_DRIVE_AUTH_CHECK_FAILED') {
+  if (code === 'GOOGLE_DRIVE_PROFILE_FORBIDDEN') {
+    return `Google Drive denied this Orion Cloud request for ${domainLabel}. Check the connected account's Drive access or organization policy. Your local data was not changed.`;
+  }
+  if (code === 'GOOGLE_DRIVE_PROFILE_RATE_LIMITED') {
+    return `Google is temporarily limiting Orion Cloud requests for ${domainLabel}. Your local data was not changed. Try again in a moment.`;
+  }
+  if (code === 'GOOGLE_DRIVE_PROFILE_TEMPORARY' || code === 'GOOGLE_DRIVE_PROFILE_IO_FAILED' || code === 'GOOGLE_DRIVE_PROFILE_NOT_FOUND' || code === 'GOOGLE_DRIVE_AUTH_CHECK_FAILED') {
     return `Orion Cloud could not be reached reliably while checking ${domainLabel}. Your local data was not changed. Try again in a moment.`;
   }
   if (code === 'GOOGLE_DRIVE_PROFILE_CONDITIONAL_UNAVAILABLE') {
@@ -108,6 +137,50 @@ function nonEmpty(value: string, label: string): string {
   const normalized = value.trim();
   if (!normalized) throw new Error(`${label} is required.`);
   return normalized;
+}
+
+function parseQuotaBytes(value: string | null, label: string, required = false): number | null {
+  if (value == null) {
+    if (required) {
+      throw Object.assign(new Error(`Google storage ${label} is unavailable.`), {
+        code: 'GOOGLE_DRIVE_STORAGE_QUOTA_UNAVAILABLE',
+      });
+    }
+    return null;
+  }
+  if (!/^\d+$/.test(value)) {
+    throw Object.assign(new Error(`Google storage ${label} is invalid.`), {
+      code: 'GOOGLE_DRIVE_STORAGE_QUOTA_UNAVAILABLE',
+    });
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw Object.assign(new Error(`Google storage ${label} is outside the supported range.`), {
+      code: 'GOOGLE_DRIVE_STORAGE_QUOTA_UNAVAILABLE',
+    });
+  }
+  return parsed;
+}
+
+/**
+ * Read-only Google account quota from Drive about.get. The native module owns
+ * the OAuth token; only the account email crosses this boundary.
+ */
+export async function getGoogleDriveStorageQuota(accountEmail: string): Promise<GoogleDriveStorageQuota> {
+  const result = await requireNative().getStorageQuota(nonEmpty(accountEmail, 'Google account email'));
+  const usageBytes = parseQuotaBytes(result.usageBytes, 'usage', true);
+  const limitBytes = parseQuotaBytes(result.limitBytes, 'limit');
+  if (limitBytes === 0) {
+    throw Object.assign(new Error('Google storage limit is invalid.'), {
+      code: 'GOOGLE_DRIVE_STORAGE_QUOTA_UNAVAILABLE',
+    });
+  }
+  return {
+    usageBytes: usageBytes!,
+    limitBytes,
+    usageInDriveBytes: parseQuotaBytes(result.usageInDriveBytes, 'Drive usage'),
+    usageInDriveTrashBytes: parseQuotaBytes(result.usageInDriveTrashBytes, 'Drive trash usage'),
+  };
 }
 
 /**

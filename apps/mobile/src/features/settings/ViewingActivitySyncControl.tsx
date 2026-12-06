@@ -230,7 +230,7 @@ export function ViewingActivitySyncControl({ accountEmail, profileId }: ViewingA
       ? `This device has ${countCopy(state.inspection.localCount.history, state.inspection.localCount.progress)}. Orion Cloud has ${countCopy(state.inspection.cloudCount.history, state.inspection.cloudCount.progress)}. Choose how to establish Viewing Activity sync.`
       : state.phase === 'syncing' ? 'Syncing history and playback positions. Orion will finish setup only after both copies are confirmed.'
         : state.phase === 'needs-review' || state.phase === 'error' ? state.message : null;
-  const showFeedback = Boolean(feedback) && (!steadyActive || needsReview) && !steadyReviewAvailable;
+  const showFeedback = Boolean(feedback) && (!steadyActive || needsReview || steady.phase === 'paused' || steady.phase === 'offline') && !steadyReviewAvailable;
   const actionLabel = manualSync.manualBusy
     ? 'Syncing...'
     : busy

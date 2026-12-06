@@ -17,6 +17,7 @@ import { GoogleDriveCloudProfileStore } from '../account/googleDriveCloudProfile
 import { MyListEnrollmentPreflight } from './MyListEnrollmentPreflight';
 import { WatchedSyncControl } from './WatchedSyncControl';
 import { ViewingActivitySyncControl } from './ViewingActivitySyncControl';
+import { GoogleDriveStorageUsage } from './GoogleDriveStorageUsage';
 
 
 export async function runP82DriveStorageProbeForDiagnostics(accountEmail: string) {
@@ -262,6 +263,7 @@ export function AccountSettingsContent() {
 
           {drivePhase === 'ready' && (
             <>
+              <GoogleDriveStorageUsage accountEmail={profile.email} />
               <MyListEnrollmentPreflight
                 accountEmail={profile.email}
                 profileId={profile.accountId}

@@ -566,7 +566,7 @@ export function MyListEnrollmentPreflight({
           : readyEnroll
             ? 'Start My List sync'
             : 'Check My List';
-  const showFeedback = Boolean(feedback) && (!steadyActive || needsReview);
+  const showFeedback = Boolean(feedback) && (!steadyActive || needsReview || paused || offline);
   const showAction = !steadyActive
     || steady.phase === 'error'
     || (steady.phase === 'needs-review' && !steadyReviewAvailable)

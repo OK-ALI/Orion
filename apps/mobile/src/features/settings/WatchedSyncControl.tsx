@@ -208,7 +208,7 @@ export function WatchedSyncControl({ accountEmail, profileId }: WatchedSyncContr
             ? 'Check again'
             : 'Sync now'
         : 'Check Watched';
-  const showFeedback = Boolean(feedback) && (!steadyActive || needsReview);
+  const showFeedback = Boolean(feedback) && (!steadyActive || needsReview || steady.phase === 'paused' || steady.phase === 'offline');
   const showAction = steadyActive
     ? steady.phase === 'error'
       || (steady.phase === 'needs-review' && !steadyReviewAvailable)
