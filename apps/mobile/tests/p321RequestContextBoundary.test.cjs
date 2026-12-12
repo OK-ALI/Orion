@@ -17,7 +17,7 @@ const between = (source, start, end) => source.slice(source.indexOf(start), sour
 test('root and child redirects use destination-aware context and a public-network boundary', () => {
   const root = between(broker, 'private fun performPreflight(context:', 'private fun inspectResponse(');
   assert.match(root, /!redirectAllowed\(context, redirect\)/);
-  assert.match(root, /performPreflightAt\(context, redirect\)/);
+  assert.match(root, /performPreflightAt\(context, redirect, onHlsTopology\)/);
   const opener = between(broker, 'private fun openConnection(', 'private fun finishAndEmit(');
   assert.match(opener, /authorizedRequestFor\(context, rawUrl\)/);
   assert.doesNotMatch(opener, /context\.cookieHeader|context\.requestHeaders/);

@@ -60,8 +60,40 @@ function render(component, context, input, options = {}) {
   const storage = { mmkvStorageAdapter: { set: (...args) => storageWrites.push(args) } };
   const theme = { useOrionTheme: () => context };
   const profile = { email, accountId: 'fixture-google', displayName: 'Orion' };
+  const waitForCloudAccountOperation = async () => {}; // No pending Cloud operation in this fixture.
+  const preparationCalls = [];
+  let accountBusy = false;
+  const runCloudAccountOperation = async (profileId, operation) => {
+    assert.equal(profileId, profile.accountId);
+    assert.equal(accountBusy, false, 'overlapping account operation');
+    accountBusy = true;
+    try { return await operation(() => accountBusy); }
+    finally { accountBusy = false; }
+  };
   const account = { useOrionAccount: () => ({ state: { phase: 'signed-in', profile },
-    googleConfigured: true, nativeGoogleAvailable: true, signOut: options.signOut || noop }) };
+    googleConfigured: true, nativeGoogleAvailable: true, signOut: options.signOut || noop,
+    waitForCloudAccountOperation, runCloudAccountOperation }) };
+  // Model the root-owned playback port explicitly; the recovery engine itself
+  // is exercised by phase5d2bLocalReconciliation.test.cjs, not this UI fixture.
+  const playbackCalls = [];
+  let held = false;
+  const assertHeld = () => assert.ok(accountBusy && held, 'playback outside reserved writer scopes');
+  const playback = {
+    durable: {
+      admit() { assert.fail('this appearance fixture emits no playback events'); },
+      finalize(check) { assert.equal(check, assertHeld); check(); playbackCalls.push('finalize'); },
+    },
+    assertReady(check) { assert.equal(check, assertHeld); check(); playbackCalls.push('assertReady'); },
+    rejectLegacy() { assert.fail('legacy playback must not be used'); },
+    reportFailure() { playbackCalls.push('reportFailure'); },
+  };
+  const profileAdmission = { profileId: profile.accountId, isAdmissionOpen: () => true,
+    createCloudDisconnectionPlayback() {
+      assert.ok(accountBusy && !held, 'root owner must be created inside account reservation before fencing');
+      playbackCalls.push('create');
+      return options.noPlaybackOwner ? null : playback;
+    },
+  };
   const mocks = {
     react: h.react, 'react/jsx-runtime': { jsx: node, jsxs: node, Fragment: 'Fragment' },
     'react-native': {
@@ -84,18 +116,61 @@ function render(component, context, input, options = {}) {
     './mobileConnectionPresentationPolicy': { getMobileConnectionPresentation: () => ({ tone: 'success' }) },
     '../features/glimpse/glimpsePreview': { isGlimpsePreviewEnabled: () => false },
     '../../components/OrionDialog': { OrionDialog: 'Dialog' },
+    './LibrarySignOutDialog': { LibrarySignOutDialog: 'LibrarySignOutDialog' },
+    './LocalLibrarySettingsRows': { LocalLibrarySettingsRows: 'LocalLibrarySettingsRows' },
+    // Keep the real Cloud-disconnection engine and dialog. Only the external
+    // account/transition reservation and no-save storage preparation are fixtures.
+    '../account/portableProfileCloudTransactionCoordinator': {
+      runExclusivePortableProfileCloudTransition: async (profileId, operation, scopes, afterRelease, beforeDeferredWrite, durable) => {
+        assert.equal(profileId, profile.accountId);
+        assert.equal(accountBusy, true);
+        assert.deepEqual(scopes, [profileId, null]);
+        assert.equal(typeof beforeDeferredWrite, 'function');
+        assert.equal(durable, playback.durable, 'live owner must reach the writer fence');
+        assert.equal(held, false);
+        held = true;
+        playbackCalls.push('fence');
+        let result;
+        try {
+          result = await operation({ assertHeld, flushDeferredWrites() { assert.fail('unexpected legacy flush'); } });
+        } finally {
+          try { durable.finalize(assertHeld); }
+          finally { held = false; }
+        }
+        playbackCalls.push('release');
+        return afterRelease(result, true);
+      },
+    },
+    '../library/libraryContinuityTransfer': { LIBRARY_TRANSFER_DOMAINS: ['myList', 'watched', 'viewingActivity'] },
+    '../library/librarySignOutPreparation': {
+      prepareLibrarySignOutV1: (adapter, profileId, selected, approved) => {
+        assert.equal(adapter, storage.mmkvStorageAdapter);
+        assert.equal(profileId, profile.accountId);
+        assert.deepEqual(selected, []);
+        assert.equal(approved, null);
+        preparationCalls.push({ profileId, selected: [...selected] });
+        return { kind: 'ready', saved: false, hasLateChanges: () => false };
+      },
+    },
+    '../account/LibraryProfileContext': { useOrionLibraryProfile: () => profileAdmission },
     '../account/nativeGoogleDriveAuthorization': {
       isNativeGoogleDriveAuthorizationAvailable: () => true,
       checkGoogleDriveAppDataAuthorization: async () => ({ authorized: true }),
       revokeGoogleDriveAppData: options.revoke || noop,
     },
     '../account/googleDriveCloudProfileStore': {},
-    './MyListEnrollmentPreflight': { MyListEnrollmentPreflight: 'MyListEnrollmentPreflight' },
+    './LibraryReconciliationEntry':{LibraryReconciliationEntry:'LibraryReconciliationEntry'}, './MyListEnrollmentPreflight': { MyListEnrollmentPreflight: 'MyListEnrollmentPreflight' },
     './WatchedSyncControl': { WatchedSyncControl: 'WatchedSyncControl' },
     './ViewingActivitySyncControl': { ViewingActivitySyncControl: 'ViewingActivitySyncControl' },
   };
   h.start(loader(mocks)(source + paths[component])[component], input);
-  return Object.assign(h, { storageWrites });
+  function mountCloudDialog(props) {
+    const child = hookHarness();
+    const load = loader({ ...mocks, react: child.react });
+    child.start(load(source + 'features/settings/LibrarySignOutDialog.tsx').LibrarySignOutDialog, props);
+    return child;
+  }
+  return Object.assign(h, { storageWrites, preparationCalls, playbackCalls, mountCloudDialog });
 }
 function card(context, callbacks = {}) {
   return render('ContinueWatchingCard', context, {
@@ -225,7 +300,7 @@ test('Cloud Disconnect stays readable during press, focus and revocation with th
       const { opacity = 1, backgroundColor = theme.background } = styleAt(button(), pressed);
       assert.equal(opacity, 1);
       const value = ratio(textColor(button(), accountCloud), backgroundColor, 4.5);
-      ratio(textColor(button(), 'Keep your library on this device.'), backgroundColor, 4.5);
+      ratio(textColor(button(), 'Keep Google and your account library on this device.'), backgroundColor, 4.5);
       ratio(ionColor(button(), 'cloud-offline-outline'), backgroundColor, 3);
       ratio(ionColor(button(), 'chevron-forward'), backgroundColor, 3);
       if (overlay(button())) ratio(flat(overlay(button()).props.style).borderColor, backgroundColor, 3);
@@ -243,22 +318,46 @@ test('Cloud Disconnect stays readable during press, focus and revocation with th
     button().props.onBlur();
     await h.settle();
     assert.equal(overlay(button()), undefined);
-    const dialog = () => nodes(h.result).find(n => n.type === 'Dialog');
-    assert.equal(dialog().props.visible, false);
+    const dialogNode = () => nodes(h.result).find(n => n.type === 'LibrarySignOutDialog');
+    assert.equal(dialogNode(), undefined);
     button().props.onPress();
     await h.settle();
+    assert.equal(dialogNode().props.profileId, 'fixture-google');
+    assert.equal(typeof dialogNode().props.disconnectCloud, 'function');
+    let child = h.mountCloudDialog(dialogNode().props);
+    const dialog = () => nodes(child.result).find(n => n.type === 'Dialog');
+    const action = label => dialog().props.actions.find(item => item.label === label);
     assert.equal(dialog().props.visible, true);
     assert.equal(dialog().props.title, 'Disconnect Orion Cloud?');
+    assert.match(dialog().props.message, /Google account remains connected/);
+    for (const label of ['My List', 'Watched', 'Viewing Activity']) {
+      const option = named(child.result, label);
+      assert.equal(option.props.accessibilityRole, 'checkbox');
+      assert.equal(option.props.accessibilityState.checked, true);
+    }
     assert.deepEqual(calls, []);
-    dialog().props.actions.find(action => action.role === 'cancel').onPress();
+    assert.deepEqual(h.preparationCalls, []);
+    assert.equal(action('Cancel').role, 'cancel');
+    action('Cancel').onPress();
     await h.settle();
-    assert.equal(dialog().props.visible, false);
+    assert.equal(dialogNode(), undefined);
     assert.deepEqual(calls, []);
+    assert.deepEqual(h.preparationCalls, []);
+    child.dispose();
     button().props.onPress();
     await h.settle();
-    dialog().props.actions.find(action => action.role === 'destructive').onPress();
+    child = h.mountCloudDialog(dialogNode().props);
+    assert.equal(action('Disconnect Without Saving').role, 'secondary');
+    action('Disconnect Without Saving').onPress();
+    await child.settle();
     await h.settle();
     assert.deepEqual(calls, [email]);
+    assert.deepEqual(h.preparationCalls, [{ profileId: 'fixture-google', selected: [] }]);
+    assert.deepEqual(h.playbackCalls, ['create', 'fence', 'assertReady', 'assertReady']);
+    assert.ok(dialog().props.actions.every(item => item.disabled));
+    dialog().props.onDismiss();
+    await h.settle();
+    assert.ok(dialogNode(), 'in-flight revocation cannot dismiss confirmation');
     assert.equal(button().props.disabled, true);
     assert.equal(button().props.accessibilityState.disabled, true);
     assert.equal(button().props.onFocus, undefined);
@@ -266,12 +365,43 @@ test('Cloud Disconnect stays readable during press, focus and revocation with th
     assert.equal(overlay(button()), undefined);
     ratio(textColor(button(), 'Disconnecting Orion Cloud...'), theme.background, 4.5);
     finish();
+    await child.settle();
     await h.settle();
     assert.equal(button(), undefined);
+    assert.equal(dialogNode(), undefined);
+    assert.ok(nodes(h.result).some(n => n.type === 'Text' && n.props.children === 'Google connected'));
+    assert.deepEqual(calls, [email]);
+    assert.deepEqual(h.playbackCalls, ['create', 'fence', 'assertReady', 'assertReady', 'finalize', 'release']);
+    child.dispose();
     assert.equal(JSON.stringify(context.advancedAppearanceChoices), contextBefore);
     assert.deepEqual(h.storageWrites, []);
     h.dispose();
   }
+});
+
+test('Cloud Disconnect fails closed when the root cannot supply its playback owner', async () => {
+  const calls = [];
+  const h = render('AccountSettingsContent', adaptiveCases[0], {}, {
+    noPlaybackOwner: true, revoke: value => { calls.push(value); },
+  });
+  await h.settle();
+  named(h.result, accountCloud).props.onPress();
+  await h.settle();
+  const dialogNode = () => nodes(h.result).find(n => n.type === 'LibrarySignOutDialog');
+  const child = h.mountCloudDialog(dialogNode().props);
+  const dialog = () => nodes(child.result).find(n => n.type === 'Dialog');
+  dialog().props.actions.find(item => item.label === 'Disconnect Without Saving').onPress();
+  await child.settle();
+  await h.settle();
+  assert.deepEqual(h.playbackCalls, ['create']);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(h.preparationCalls, []);
+  assert.deepEqual(h.storageWrites, []);
+  assert.ok(dialogNode(), 'failed admission retains confirmation');
+  assert.match(JSON.stringify(dialog().props), /could not verify safe playback recovery/i);
+  assert.equal(named(h.result, accountCloud).props.disabled, false);
+  child.dispose();
+  h.dispose();
 });
 
 test('Historical themes and the legacy custom accent keep their original rendered pressed styles', async () => {

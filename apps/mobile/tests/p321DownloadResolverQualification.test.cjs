@@ -71,7 +71,10 @@ test('temporary download resolution stays on the user-selected provider and retu
   assert.match(autoReturn, /selectMobileDownloadCandidateForItemV1/);
   assert.match(autoReturn, /markMobileDownloadSourceAutoReturnIssuedV1/);
   assert.match(autoReturn, /router\.back\(\)/);
-  assert.match(autoReturn, /no timer-based provider guess or[\s\S]*source switching/i);
+  assert.match(autoReturn, /snapshots, destination, intent\.sourceId, quality/);
+  assert.match(autoReturn, /if \(!ready \|\| !markMobileDownloadSourceAutoReturnIssuedV1\(itemKey\)\) return/);
+  assert.match(autoReturn, /if \(!ready && pending && failMobileDownloadSourceResolutionV1\(itemKey, HLS_DOWNLOAD_AUDIO_MISSING_MESSAGE\)\)/);
+  assert.doesNotMatch(autoReturn, /changeSource|getNextMobileDownloadSource/);
 });
 
 test('native capture publishes checking before asynchronous preflight so one early rejection cannot hide another in-flight candidate', () => {

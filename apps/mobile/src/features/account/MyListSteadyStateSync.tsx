@@ -1,7 +1,8 @@
+import { libraryOperationCopy } from './accountRetirementDiagnostics';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { startPortableProfileAutoSyncHeartbeat } from './portableProfileAutoSyncHeartbeat';
-import { runPortableProfileCloudTransaction } from './portableProfileCloudTransactionCoordinator';
+import { runPortableProfileCloudTransaction, isPortableProfileTransitionReservedError } from './portableProfileCloudTransactionCoordinator';
 import { resolvePortableMyListSteadyStateConflictV1 } from '@orion/shared/api';
 import {
   buildPortableMyListPreviewFromProfileV1,
@@ -92,6 +93,7 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
     internetReachable: network.internetReachable,
     policyReady: syncPolicy.ready,
     libraryProfileReady: libraryProfile.cloudEligible,
+    isAdmissionOpen: libraryProfile.isAdmissionOpen,
     libraryProfileId: libraryProfile.profileId,
     myListAutomatic,
   });
@@ -105,6 +107,7 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
     internetReachable: network.internetReachable,
     policyReady: syncPolicy.ready,
     libraryProfileReady: libraryProfile.cloudEligible,
+    isAdmissionOpen: libraryProfile.isAdmissionOpen,
     libraryProfileId: libraryProfile.profileId,
     myListAutomatic,
   };
@@ -136,6 +139,7 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
     if (busyRef.current) return;
 
     const start = latestRef.current;
+    if (!start.isAdmissionOpen()) return;
     const profile = start.profile;
     if (start.accountPhase !== 'signed-in' || !profile) {
       setStatus({ phase: 'inactive', hasCheckpoint: false, message: null });
@@ -193,7 +197,8 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
     const operationLocalSignature = start.localSignature;
     const sameAccount = () => latestRef.current.profile?.accountId === operationProfileId
         && latestRef.current.libraryProfileReady
-        && latestRef.current.libraryProfileId === operationProfileId;
+        && latestRef.current.libraryProfileId === operationProfileId
+        && start.isAdmissionOpen();
     const automaticStillAllowed = () => mode === 'manual' || latestRef.current.myListAutomatic;
     const setVerifiedStatus = (count: number) => {
       if (latestRef.current.myListAutomatic) {
@@ -340,10 +345,12 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
           return;
         }
 
+        if (!sameAccount()) return;
         const write = await store.write(PORTABLE_PROFILE_PRIMARY_KEY, {
           profile: candidate,
           expectedRevisionTag: remote.revisionTag,
         });
+        if (!sameAccount()) return;
         if (write.state === 'conflict') {
           setStatus({
             phase: 'needs-review',
@@ -366,6 +373,7 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
                   && portableMyListActiveMatchesPreviewV1(readBack.profile, start.preview);
               },
             );
+        if (!sameAccount()) return;
         const verifiedNamespaceSignature = verify
           ? portableMyListNamespaceSignatureV1(verify.profile)
           : null;
@@ -416,6 +424,7 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
           return;
         }
         const freshPull = await store.read(PORTABLE_PROFILE_PRIMARY_KEY);
+        if (!sameAccount()) return;
         const freshPullSignature = freshPull.state === 'found'
           ? portableMyListNamespaceSignatureV1(freshPull.profile)
           : null;
@@ -455,6 +464,7 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
       });
     } catch (error) {
       if (!sameAccount()) return;
+      if (isPortableProfileTransitionReservedError(error)) return;
       reportGoogleDriveCloudFailure('myList', error);
       setStatus({
         phase: 'error',
@@ -475,6 +485,7 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
     if (busyRef.current) return;
     void (async () => {
       const start = latestRef.current;
+      if (!start.isAdmissionOpen()) return;
       const profile = start.profile;
       if (start.accountPhase !== 'signed-in' || !profile) return;
       if (!start.libraryProfileReady || start.libraryProfileId !== profile.accountId) return;
@@ -488,7 +499,8 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
       const operationProfileId = profile.accountId;
       const sameAccount = () => latestRef.current.profile?.accountId === operationProfileId
         && latestRef.current.libraryProfileReady
-        && latestRef.current.libraryProfileId === operationProfileId;
+        && latestRef.current.libraryProfileId === operationProfileId
+        && start.isAdmissionOpen();
       busyRef.current = true;
       try {
         await runPortableProfileCloudTransaction(operationProfileId, async () => {
@@ -504,6 +516,9 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
 
         const store = new GoogleDriveCloudProfileStore(profile.email);
         const result = await resolvePortableMyListSteadyStateConflictV1({
+          onStage: stage => {
+            if (sameAccount()) setStatus({phase:'syncing',hasCheckpoint:true,message:libraryOperationCopy[stage]});
+          },
           store,
           profileKey: PORTABLE_PROFILE_PRIMARY_KEY,
           profileId: operationProfileId,
@@ -530,8 +545,9 @@ export function MyListSteadyStateSyncProvider({ children }: { children: React.Re
           ? { phase: 'synced', hasCheckpoint: true, message: null }
           : { phase: 'paused', hasCheckpoint: true, message: 'My List is synced. Automatic sync remains paused on this device.' });
         });
-      } catch {
+      } catch (error) {
         if (!sameAccount()) return;
+        if (isPortableProfileTransitionReservedError(error)) return;
         setStatus({ phase: 'error', hasCheckpoint: true, message: 'Orion could not verify the My List resolution. Nothing was marked as synced.' });
       } finally {
         busyRef.current = false;

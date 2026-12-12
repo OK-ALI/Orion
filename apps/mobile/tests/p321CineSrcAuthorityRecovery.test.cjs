@@ -44,7 +44,9 @@ function fixture() {
   };
   const hook = load('src/features/downloads/useDownloadSourceAutoReturn.ts', {
     react: { useRef: (value) => ({ current: value }), useEffect: (fn) => { const result = fn(); if (result && fn.toString().includes('cancelMobileDownloadSourceResolutionV1')) cleanup = result; } },
-    'expo-router': { useRouter: () => ({ back: () => calls.push('back') }) },
+    'expo-router': { useRouter: () => ({ back: () => calls.push('back') }),
+      useNavigation: () => ({ isFocused: () => true }), useIsFocused: () => true },
+    './downloadPreferences': { getMobileDownloadPreferencesV1: () => { throw new Error('Recovery must not consult new-download quality preferences'); } },
     './downloadRepository': { listMobileDownloadJobsV1: () => [job] },
     './downloadIdentity': { mobileDownloadItemKeyFromMediaV1: () => itemKey },
     './downloadCandidateCapture': capture,

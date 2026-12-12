@@ -92,9 +92,11 @@ test("P8.2 Drive Ready state exposes an explicit confirmed removal action", () =
   const accountUi = read("src/features/settings/AccountSettingsContent.tsx");
 
   assert.match(accountUi, /Disconnect Orion Cloud/);
-  assert.match(accountUi, /Disconnect Orion Cloud\?/);
-  assert.match(accountUi, /label: 'Disconnect'/);
-  assert.match(accountUi, /role: 'destructive'/);
+  const dialog = read("src/features/settings/LibrarySignOutDialog.tsx");
+  assert.match(accountUi, /<LibrarySignOutDialog/);
+  assert.match(dialog, /disconnectCloud \? 'Disconnect Orion Cloud\?'/);
+  assert.match(dialog, /disconnectCloud \? 'Disconnect Without Saving'[\s\S]*?onPress: \(\) => void submit\(false\)/);
+  assert.match(dialog, /conflicts\.length \? 'destructive' : 'primary'/);
   assert.match(accountUi, /revokeGoogleDriveAppData\(profile\.email\)/);
   assert.match(accountUi, /Orion Cloud was disconnected\. Your local library was not changed\./);
   assert.match(accountUi, /Orion Cloud could not be disconnected\. Orion still considers the cloud connection active\./);

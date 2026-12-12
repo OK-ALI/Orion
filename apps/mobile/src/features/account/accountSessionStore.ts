@@ -49,6 +49,21 @@ export async function loadAccountSession(): Promise<OrionAccountProfile | null> 
   }
 }
 
+/** Startup recovery must distinguish an absent session from unreadable or
+ * invalid secure evidence. Never remove malformed evidence during inspection. */
+export async function loadVerifiedAccountSession(): Promise<OrionAccountProfile | null> {
+  if (Platform.OS === 'web') return null; // This platform has no native Google session.
+  try {
+    const raw = await SecureStore.getItemAsync(ACCOUNT_SESSION_KEY);
+    if (raw === null) return null;
+    const profile = normalizeStoredProfile(JSON.parse(raw));
+    if (!profile) throw new Error('ORION_ACCOUNT_SESSION_UNVERIFIED');
+    return profile;
+  } catch {
+    throw new Error('ORION_ACCOUNT_SESSION_UNVERIFIED');
+  }
+}
+
 export async function saveAccountSession(profile: OrionAccountProfile): Promise<void> {
   if (Platform.OS === 'web') return;
   await SecureStore.setItemAsync(ACCOUNT_SESSION_KEY, JSON.stringify(profile));

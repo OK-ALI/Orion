@@ -33,4 +33,5 @@ export interface OrionAccountState {
   phase: OrionAccountPhase;
   profile: OrionAccountProfile | null;
   feedback: string | null;
+  retirementFailureReference?: 'CHECKPOINT_CAPACITY' | 'HANDOFF_UNVERIFIED';
 }

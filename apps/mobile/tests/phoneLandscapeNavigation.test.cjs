@@ -161,6 +161,7 @@ function fixtureLibraryHistory(env){
     'react-native-gesture-handler':{Gesture:{Pan:()=>pan},GestureDetector:'GestureDetector'},
     'react-native-reanimated':{default:{View:'View'},runOnJS:fn=>fn,useAnimatedStyle:fn=>fn(),useSharedValue:value=>({value}),withTiming:value=>value},
     '../../context/LibraryContext':{useLibrary:()=>({saved:{},savedOrder:[],history:[{id:1}],progress:{},watched:{},getContinueWatching:()=>[]})},
+    '../account/LibraryProfileContext':{useOrionLibraryProfile:()=>({session:null})},
     '../../context/PerformanceContext':{usePerformanceProfile:()=>({resolvedProfile:'balanced'})},
     '../../services/storageAdapter':{mmkvStorageAdapter:{get:()=>null}},
     '../../components/MediaCard':{MediaCard:'MediaCard'}, '../../components/OrionDialog':{OrionDialog:'Dialog'},

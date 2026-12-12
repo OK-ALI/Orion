@@ -14,7 +14,7 @@ test("V3-P8-004 scopes the existing LibraryProvider instead of creating a parall
   const profile = read("src/features/account/LibraryProfileContext.tsx");
 
   assert.match(layout, /<AccountProvider>[\s\S]*<LibraryProfileProvider>[\s\S]*<OrionSyncPolicyProvider>/);
-  assert.match(layout, /<LibraryProvider key=\{libraryProfile\.scopeId\} storage=\{libraryProfile\.storage\}>/);
+  assert.match(layout, /<LibraryProvider key=\{libraryProfile\.scopeId\} profileId=\{libraryProfile\.profileId\} storage=\{libraryProfile\.storage\} isAdmissionOpen=\{libraryProfile\.isAdmissionOpen\} canPersistRetiringPlayback=\{libraryProfile\.canPersistRetiringPlayback\}>/);
   assert.equal((layout.match(/<LibraryProvider\b/g) || []).length, 1);
   assert.match(library, /storage: IStorageAdapter/);
   assert.doesNotMatch(library, /mmkvStorageAdapter/);
@@ -54,11 +54,11 @@ test("V3-P8-004 commits account profile readiness only after exact local copy ve
   assert.match(prepare, /writeManifest\(storage, scope, 'staging'/);
   assert.doesNotMatch(prepare, /writeManifest\(storage, scope, 'ready'/);
 
-  const clearMyList = profile.indexOf("clearMyListSyncCheckpointV1(accountProfileId)");
+  const clearMyList = profile.indexOf("clearMyListSyncCheckpointV1(accountProfileId, guarded)");
   const watchedCarry = profile.indexOf("canCarryWatchedSyncCheckpointToScopedLibraryV1(");
-  const clearWatched = profile.indexOf("if (!carryWatchedCheckpoint) clearWatchedSyncCheckpointV1(accountProfileId)");
-  const clearViewing = profile.indexOf("clearViewingActivitySyncCheckpointV1(accountProfileId)");
-  const finalize = profile.indexOf("finalizeGoogleLibraryProfileV1(mmkvStorageAdapter, accountProfileId)");
+  const clearWatched = profile.indexOf("if (!carryWatchedCheckpoint) clearWatchedSyncCheckpointV1(accountProfileId, guarded)");
+  const clearViewing = profile.indexOf("clearViewingActivitySyncCheckpointV1(accountProfileId, guarded)");
+  const finalize = profile.indexOf("finalizeGoogleLibraryProfileV1(guarded, accountProfileId)");
   assert.ok(
     clearMyList >= 0
       && watchedCarry > clearMyList
@@ -90,6 +90,8 @@ test("V3-P8-004 reuses existing cloud enrollment and conflict engines rather tha
   assert.doesNotMatch(combined, /GoogleDriveCloudProfileStore|CloudProfileStore|PortableProfileV3/);
   assert.doesNotMatch(combined, /Combine both|keep-cloud|keep-local|store\.write|store\.read/);
   assert.doesNotMatch(combined, /portableMyList|portableWatched/i);
+  assert.match(profile, /createLibraryStartupAdmissionControllerV1\(/);
+  assert.match(profile, /readCloudForSession: readStartupCloudForSession/);
 });
 
 test("V3-P8-004 switches storage by remounting the existing LibraryProvider and fences stale account transitions", () => {
@@ -115,7 +117,7 @@ test("V3-P8-004 C1.1 carries an enrolled Watched checkpoint only across semantic
   assert.match(checkpoint, /buildMobilePortableWatchedPreviewV1/);
   assert.match(checkpoint, /portableWatchedTruthSignatureV1\(preview\) === checkpoint\.localTruthSignature/);
   assert.match(checkpoint, /preview\.rejectedKeys\.length > 0\) return false/);
-  assert.match(profile, /if \(!carryWatchedCheckpoint\) clearWatchedSyncCheckpointV1\(accountProfileId\)/);
+  assert.match(profile, /if \(!carryWatchedCheckpoint\) clearWatchedSyncCheckpointV1\(accountProfileId, guarded\)/);
   assert.doesNotMatch(profile, /if \(carryWatchedCheckpoint\) saveWatchedSyncCheckpointV1/);
   assert.match(steady, /if \(!hasCheckpoint\) \{[\s\S]*phase: 'unenrolled'/);
 });

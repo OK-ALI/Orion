@@ -5,11 +5,11 @@ function memoryStorage() {
   const values = new Map();
   return { values, get: key => values.get(key) || null, set: (key, value) => values.set(key, value), remove: key => values.delete(key) };
 }
-function libraryFixture(storage = memoryStorage()) {
+function libraryFixture(storage = memoryStorage(), tmdbFetch = async () => ({})) {
   const harness = hookHarness();
   const react = { ...harness.react, createContext: () => ({ Provider: 'Provider' }) };
   const load = loader({ react, 'react/jsx-runtime': { jsx, jsxs: jsx },
-    '@orion/shared/api': { tmdbFetch: async () => ({}) },
+    '@orion/shared/api': { tmdbFetch },
     '../../services/storageAdapter': { mmkvStorageAdapter: memoryStorage() },
     '../services/mobileDiagnostics': { updateMobileDiagnostics() {} } });
   harness.start(load('apps/mobile/src/context/LibraryContext.tsx').LibraryProvider, { storage, children: null });

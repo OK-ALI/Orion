@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   buildPortableMyListEnrollmentProfileV1,
@@ -16,11 +16,13 @@ import {
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { OrionDialog } from '../../components/OrionDialog';
 import { useLibrary } from '../../context/LibraryContext';
+import { useOrionLibraryProfile } from '../account/LibraryProfileContext';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { GoogleDriveCloudProfileStore } from '../account/googleDriveCloudProfileStore';
+import { runPortableProfileCloudTransaction, isPortableProfileTransitionReservedError } from '../account/portableProfileCloudTransactionCoordinator';
 import { useMyListSteadyStateSync } from '../account/MyListSteadyStateSync';
 import { useOrionSyncPolicy } from '../account/SyncPolicyContext';
-import { saveMyListSyncCheckpointV1 } from '../account/myListSyncCheckpoint';
+import { loadMyListSyncCheckpointV1, saveMyListSyncCheckpointV1 } from '../account/myListSyncCheckpoint';
 import { buildLocalMyListSnapshotV1 } from '../library/myListPortableAdapter';
 import { AccountSyncDomainRow } from './AccountSyncDomainRow';
 import { useManualSyncPresentation } from './useManualSyncPresentation';
@@ -77,6 +79,8 @@ export function MyListEnrollmentPreflight({
   profileId,
 }: MyListEnrollmentPreflightProps) {
   const { theme } = useOrionTheme();
+  const libraryProfile = useOrionLibraryProfile();
+  const admissionOpen = () => libraryProfile.profileId === profileId && libraryProfile.isAdmissionOpen();
   const { saved, savedOrder, replaceMyListFromSync } = useLibrary();
   const steady = useMyListSteadyStateSync();
   const syncPolicy = useOrionSyncPolicy();
@@ -98,6 +102,19 @@ export function MyListEnrollmentPreflight({
   const [showSyncDialog, setShowSyncDialog] = useState(false);
   const [reviewResolution, setReviewResolution] = useState<'device' | 'cloud' | null>(null);
   const operationBusyRef = useRef(false);
+  const activeRef = useRef(true);
+  const epochRef = useRef(0);
+  useLayoutEffect(() => {
+    activeRef.current = true;
+    epochRef.current += 1;
+    setState({ phase: 'idle' });
+    setReviewResolution(null);
+    setShowSyncDialog(false);
+    return () => {
+      activeRef.current = false;
+      epochRef.current += 1;
+    };
+  }, [accountEmail, profileId, libraryProfile.isAdmissionOpen]);
   const contextKey = `${accountEmail}\u0000${profileId}\u0000${previewSignature}`;
   const contextKeyRef = useRef(contextKey);
   contextKeyRef.current = contextKey;
@@ -108,6 +125,7 @@ export function MyListEnrollmentPreflight({
   }, [accountEmail, profileId, previewSignature, steady.hasCheckpoint]);
 
   const inspectEnrollment = async () => {
+    if (!admissionOpen()) return;
     if (operationBusyRef.current || state.phase === 'checking' || state.phase === 'syncing') return;
 
     if (preview.rejectedKeys.length > 0) {
@@ -121,93 +139,122 @@ export function MyListEnrollmentPreflight({
     const inspectionContextKey = contextKey;
     operationBusyRef.current = true;
     setState({ phase: 'checking' });
+    const operationEpoch = epochRef.current;
+    const canProceed = () => activeRef.current && epochRef.current === operationEpoch && admissionOpen();
     try {
-      const store = new GoogleDriveCloudProfileStore(accountEmail);
-      const remote = await store.read(PORTABLE_PROFILE_PRIMARY_KEY);
-      if (contextKeyRef.current !== inspectionContextKey) return;
+      await runPortableProfileCloudTransaction(profileId, async () => {
+        if (!canProceed()) return;
+        if (contextKeyRef.current !== inspectionContextKey) {
+          setState({ phase: 'needs-review', message: 'My List changed. Check again.' });
+          return;
+        }
+        if (loadMyListSyncCheckpointV1(profileId)) {
+          setState({ phase: 'idle' });
+          steady.refresh();
+          return;
+        }
+        const nativeStore = new GoogleDriveCloudProfileStore(accountEmail);
+        const store = {
+          read: (key: string) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.read(key);
+          },
+          write: (key: string, request: Parameters<typeof nativeStore.write>[1]) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.write(key, request);
+          },
+        };
+        const remote = await store.read(PORTABLE_PROFILE_PRIMARY_KEY);
+        if (!canProceed() || contextKeyRef.current !== inspectionContextKey) return;
 
-      if (remote.state === 'missing') {
-        setState({
-          phase: 'ready-create',
-          baselineRevisionTag: null,
-          previewSignature,
-        });
-        return;
-      }
-
-      if (remote.profile.profileId !== profileId) {
-        setState({
-          phase: 'needs-review',
-          message: 'This Orion Cloud data belongs to a different Orion profile. Sync is blocked and nothing was changed.',
-        });
-        return;
-      }
-
-      const myList = inspectPortableMyListV1(remote.profile);
-      if (myList.state === 'invalid') {
-        setState({
-          phase: 'needs-review',
-          message: 'My List in Orion Cloud contains data this version of Orion cannot safely sync. Nothing was changed.',
-        });
-        return;
-      }
-
-      if (portableMyListActiveMatchesPreviewV1(remote.profile, preview)) {
-        const cloudNamespaceSignature = portableMyListNamespaceSignatureV1(remote.profile);
-        if (!cloudNamespaceSignature) {
+        if (remote.state === 'missing') {
           setState({
-            phase: 'needs-review',
-            message: 'My List in Orion Cloud cannot be verified safely by this Orion version. Nothing was changed.',
+            phase: 'ready-create',
+            baselineRevisionTag: null,
+            previewSignature,
           });
           return;
         }
-        saveMyListSyncCheckpointV1({
-          profileId,
-          localSignature: portableMyListPreviewSignatureV1(preview),
-          cloudNamespaceSignature,
-          verifiedAt: Date.now(),
-        });
-        steady.refresh();
-        setState({ phase: 'synced' });
-        return;
-      }
 
-      if (myList.state === 'empty') {
+        if (remote.profile.profileId !== profileId) {
+          setState({
+            phase: 'needs-review',
+            message: 'This Cloud library belongs to another profile. Nothing was changed.',
+          });
+          return;
+        }
+
+        const myList = inspectPortableMyListV1(remote.profile);
+        if (myList.state === 'invalid') {
+          setState({
+            phase: 'needs-review',
+            message: 'My List in Orion Cloud contains data this version of Orion cannot safely sync. Nothing was changed.',
+          });
+          return;
+        }
+
+        if (portableMyListActiveMatchesPreviewV1(remote.profile, preview)) {
+          const cloudNamespaceSignature = portableMyListNamespaceSignatureV1(remote.profile);
+          if (!cloudNamespaceSignature) {
+            setState({
+              phase: 'needs-review',
+              message: 'My List in Orion Cloud cannot be verified safely by this Orion version. Nothing was changed.',
+            });
+            return;
+          }
+          saveMyListSyncCheckpointV1({
+            profileId,
+            localSignature: portableMyListPreviewSignatureV1(preview),
+            cloudNamespaceSignature,
+            verifiedAt: Date.now(),
+          });
+          steady.refresh();
+          setState({ phase: 'synced' });
+          return;
+        }
+
+        if (myList.state === 'empty') {
+          setState({
+            phase: 'ready-empty',
+            baselineRevisionTag: remote.revisionTag,
+            previewSignature,
+          });
+          return;
+        }
+
+        const cloudPreview = buildPortableMyListPreviewFromProfileV1(remote.profile);
+        const cloudNamespaceSignature = portableMyListNamespaceSignatureV1(remote.profile);
+        if (
+          preview.orderedKeys.length === 0
+          && cloudPreview
+          && cloudPreview.orderedKeys.length > 0
+          && cloudNamespaceSignature
+        ) {
+          setState({
+            phase: 'ready-restore',
+            baselineRevisionTag: remote.revisionTag,
+            previewSignature,
+            cloudNamespaceSignature,
+            cloudPreview,
+          });
+          return;
+        }
+
         setState({
-          phase: 'ready-empty',
-          baselineRevisionTag: remote.revisionTag,
-          previewSignature,
+          phase: 'needs-review',
+          message: 'My List on this device and in Orion Cloud both contain different saved changes. Orion will not merge or overwrite either copy automatically.',
         });
-        return;
-      }
-
-      const cloudPreview = buildPortableMyListPreviewFromProfileV1(remote.profile);
-      const cloudNamespaceSignature = portableMyListNamespaceSignatureV1(remote.profile);
-      if (
-        preview.orderedKeys.length === 0
-        && cloudPreview
-        && cloudPreview.orderedKeys.length > 0
-        && cloudNamespaceSignature
-      ) {
-        setState({
-          phase: 'ready-restore',
-          baselineRevisionTag: remote.revisionTag,
-          previewSignature,
-          cloudNamespaceSignature,
-          cloudPreview,
-        });
-        return;
-      }
-
-      setState({
-        phase: 'needs-review',
-        message: 'My List on this device and in Orion Cloud both contain different saved changes. Orion will not merge or overwrite either copy automatically.',
       });
-    } catch {
+    } catch (error) {
+      if (!canProceed()) return;
       if (contextKeyRef.current !== inspectionContextKey) return;
+      if (isPortableProfileTransitionReservedError(error)) {
+        setState(state);
+        return;
+      }
       setState({
         phase: 'error',
-        message: 'Orion could not check My List sync right now. Nothing was uploaded or changed.',
+        message: 'Couldn’t check My List. Nothing was changed.',
       });
     } finally {
       operationBusyRef.current = false;
@@ -222,9 +269,10 @@ export function MyListEnrollmentPreflight({
   // is handled by the global coordinator after a verified checkpoint exists.
   useEffect(() => {
     if (!steady.hasCheckpoint && autoSyncEnabled) void inspectEnrollment();
-  }, [autoSyncEnabled, contextKey, steady.hasCheckpoint]);
+  }, [autoSyncEnabled, contextKey, steady.hasCheckpoint, libraryProfile.isAdmissionOpen]);
 
   const confirmEnrollment = async () => {
+    if (!admissionOpen()) return;
     if (operationBusyRef.current) return;
 
     const readyState = state.phase === 'ready-create' || state.phase === 'ready-empty'
@@ -247,124 +295,158 @@ export function MyListEnrollmentPreflight({
     const confirmedContextKey = contextKey;
     operationBusyRef.current = true;
     setState({ phase: 'syncing' });
+    const operationEpoch = epochRef.current;
+    const canProceed = () => activeRef.current && epochRef.current === operationEpoch && admissionOpen();
     try {
-      const store = new GoogleDriveCloudProfileStore(accountEmail);
+      await runPortableProfileCloudTransaction(profileId, async () => {
+        if (!canProceed()) return;
+        if (contextKeyRef.current !== confirmedContextKey) {
+          setState({ phase: 'needs-review', message: 'My List changed. Check again.' });
+          return;
+        }
+        if (loadMyListSyncCheckpointV1(profileId)) {
+          setState({ phase: 'idle' });
+          steady.refresh();
+          return;
+        }
+        const nativeStore = new GoogleDriveCloudProfileStore(accountEmail);
+        const store = {
+          read: (key: string) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.read(key);
+          },
+          write: (key: string, request: Parameters<typeof nativeStore.write>[1]) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.write(key, request);
+          },
+        };
 
-      // Candidate 2 never trusts the earlier readiness result blindly. Re-read
-      // immediately before the write and require the same cloud revision/state.
-      const fresh = await store.read(PORTABLE_PROFILE_PRIMARY_KEY);
-      if (contextKeyRef.current !== confirmedContextKey) {
-        setState({
-          phase: 'needs-review',
-          message: 'My List changed while Orion was starting sync. Orion stopped before uploading the changed list. Check readiness again.',
+        // Candidate 2 never trusts the earlier readiness result blindly. Re-read
+        // immediately before the write and require the same cloud revision/state.
+        const fresh = await store.read(PORTABLE_PROFILE_PRIMARY_KEY);
+        if (!canProceed()) return;
+        if (contextKeyRef.current !== confirmedContextKey) {
+          setState({
+            phase: 'needs-review',
+            message: 'My List changed while Orion was starting sync. Orion stopped before uploading the changed list. Check readiness again.',
+          });
+          return;
+        }
+
+        if (readyState.phase === 'ready-create') {
+          if (fresh.state !== 'missing') {
+            setState({
+              phase: 'needs-review',
+              message: 'Orion Cloud changed after the readiness check. Orion stopped before overwriting anything. Check readiness again.',
+            });
+            return;
+          }
+        } else {
+          if (
+            fresh.state !== 'found'
+            || fresh.revisionTag !== readyState.baselineRevisionTag
+            || fresh.profile.profileId !== profileId
+            || inspectPortableMyListV1(fresh.profile).state !== 'empty'
+          ) {
+            setState({
+              phase: 'needs-review',
+              message: 'Orion Cloud changed after the readiness check. Orion stopped before overwriting anything. Check readiness again.',
+            });
+            return;
+          }
+        }
+
+        const baseProfile = fresh.state === 'found'
+          ? fresh.profile
+          : null;
+        const expectedRevisionTag = fresh.state === 'found'
+          ? fresh.revisionTag
+          : null;
+        const candidate = buildPortableMyListEnrollmentProfileV1(
+          baseProfile,
+          preview,
+          {
+            profileId,
+            updatedBy: profileId,
+          },
+        );
+
+        if (!canProceed()) return;
+        if (contextKeyRef.current !== confirmedContextKey) {
+          setState({
+            phase: 'needs-review',
+            message: 'My List changed while Orion was starting sync. Orion stopped before updating Orion Cloud. Check readiness again.',
+          });
+          return;
+        }
+
+        const write = await store.write(PORTABLE_PROFILE_PRIMARY_KEY, {
+          profile: candidate,
+          expectedRevisionTag,
         });
-        return;
-      }
-
-      if (readyState.phase === 'ready-create') {
-        if (fresh.state !== 'missing') {
+        if (!canProceed()) return;
+        if (write.state === 'conflict') {
           setState({
             phase: 'needs-review',
-            message: 'Orion Cloud changed after the readiness check. Orion stopped before overwriting anything. Check readiness again.',
+            message: 'Orion Cloud changed while Orion was starting sync. Orion did not overwrite it. Check readiness again.',
           });
           return;
         }
-      } else {
-        if (
-          fresh.state !== 'found'
-          || fresh.revisionTag !== readyState.baselineRevisionTag
-          || fresh.profile.profileId !== profileId
-          || inspectPortableMyListV1(fresh.profile).state !== 'empty'
-        ) {
+
+        // A successful write is not enough. Candidate 2 only reports Synced after
+        // a fresh Drive read proves this exact revision and My List are present.
+        const verify = await store.read(PORTABLE_PROFILE_PRIMARY_KEY);
+        if (!canProceed()) return;
+        const verified = verify.state === 'found'
+          && verify.revisionTag === write.revisionTag
+          && verify.profile.profileId === profileId
+          && verify.profile.revision === candidate.revision
+          && verify.profile.createdAt === candidate.createdAt
+          && verify.profile.updatedAt === candidate.updatedAt
+          && unrelatedNamespacesMatch(candidate, verify.profile)
+          && portableMyListMatchesPreviewV1(verify.profile, preview);
+
+        if (!verified || verify.state !== 'found') {
           setState({
             phase: 'needs-review',
-            message: 'Orion Cloud changed after the readiness check. Orion stopped before overwriting anything. Check readiness again.',
+            message: 'Orion could not verify the Orion Cloud copy after syncing. Your local My List was not changed. Check readiness before trying again.',
           });
           return;
         }
-      }
 
-      const baseProfile = fresh.state === 'found'
-        ? fresh.profile
-        : null;
-      const expectedRevisionTag = fresh.state === 'found'
-        ? fresh.revisionTag
-        : null;
-      const candidate = buildPortableMyListEnrollmentProfileV1(
-        baseProfile,
-        preview,
-        {
+        const verifiedNamespaceSignature = portableMyListNamespaceSignatureV1(verify.profile);
+        if (!verifiedNamespaceSignature) {
+          setState({
+            phase: 'needs-review',
+            message: 'Orion verified the Orion Cloud update but could not finish a safe My List sync. Check status before continuing.',
+          });
+          return;
+        }
+        saveMyListSyncCheckpointV1({
           profileId,
-          updatedBy: profileId,
-        },
-      );
-
-      if (contextKeyRef.current !== confirmedContextKey) {
-        setState({
-          phase: 'needs-review',
-          message: 'My List changed while Orion was starting sync. Orion stopped before updating Orion Cloud. Check readiness again.',
+          localSignature: portableMyListPreviewSignatureV1(preview),
+          cloudNamespaceSignature: verifiedNamespaceSignature,
+          verifiedAt: Date.now(),
         });
-        return;
-      }
+        steady.refresh();
 
-      const write = await store.write(PORTABLE_PROFILE_PRIMARY_KEY, {
-        profile: candidate,
-        expectedRevisionTag,
+        if (!canProceed()) return;
+        if (contextKeyRef.current !== confirmedContextKey) {
+          setState({
+            phase: 'needs-review',
+            message: 'My List changed while Orion was syncing. Orion Cloud has the earlier confirmed copy, while your current local My List was left untouched. Check readiness before continuing.',
+          });
+          return;
+        }
+
+        setState({ phase: 'synced' });
       });
-      if (write.state === 'conflict') {
-        setState({
-          phase: 'needs-review',
-          message: 'Orion Cloud changed while Orion was starting sync. Orion did not overwrite it. Check readiness again.',
-        });
+    } catch (error) {
+      if (!canProceed()) return;
+      if (isPortableProfileTransitionReservedError(error)) {
+        if (contextKeyRef.current === confirmedContextKey) setState(state);
         return;
       }
-
-      // A successful write is not enough. Candidate 2 only reports Synced after
-      // a fresh Drive read proves this exact revision and My List are present.
-      const verify = await store.read(PORTABLE_PROFILE_PRIMARY_KEY);
-      const verified = verify.state === 'found'
-        && verify.revisionTag === write.revisionTag
-        && verify.profile.profileId === profileId
-        && verify.profile.revision === candidate.revision
-        && verify.profile.createdAt === candidate.createdAt
-        && verify.profile.updatedAt === candidate.updatedAt
-        && unrelatedNamespacesMatch(candidate, verify.profile)
-        && portableMyListMatchesPreviewV1(verify.profile, preview);
-
-      if (!verified || verify.state !== 'found') {
-        setState({
-          phase: 'needs-review',
-          message: 'Orion could not verify the Orion Cloud copy after syncing. Your local My List was not changed. Check readiness before trying again.',
-        });
-        return;
-      }
-
-      const verifiedNamespaceSignature = portableMyListNamespaceSignatureV1(verify.profile);
-      if (!verifiedNamespaceSignature) {
-        setState({
-          phase: 'needs-review',
-          message: 'Orion verified the Orion Cloud update but could not finish a safe My List sync. Check status before continuing.',
-        });
-        return;
-      }
-      saveMyListSyncCheckpointV1({
-        profileId,
-        localSignature: portableMyListPreviewSignatureV1(preview),
-        cloudNamespaceSignature: verifiedNamespaceSignature,
-        verifiedAt: Date.now(),
-      });
-      steady.refresh();
-
-      if (contextKeyRef.current !== confirmedContextKey) {
-        setState({
-          phase: 'needs-review',
-          message: 'My List changed while Orion was syncing. Orion Cloud has the earlier confirmed copy, while your current local My List was left untouched. Check readiness before continuing.',
-        });
-        return;
-      }
-
-      setState({ phase: 'synced' });
-    } catch {
       setState({
         phase: 'error',
         message: 'Orion could not complete and verify My List sync. Your local My List was not changed. Check readiness before trying again.',
@@ -381,6 +463,7 @@ export function MyListEnrollmentPreflight({
       : null;
 
   const confirmRestore = async () => {
+    if (!admissionOpen()) return;
     if (operationBusyRef.current) return;
     const readyState = restoreReadyState;
     setShowSyncDialog(false);
@@ -406,62 +489,93 @@ export function MyListEnrollmentPreflight({
     const restoreContextKey = contextKey;
     operationBusyRef.current = true;
     setState({ phase: 'syncing' });
+    const operationEpoch = epochRef.current;
+    const canProceed = () => activeRef.current && epochRef.current === operationEpoch && admissionOpen();
     try {
-      const store = new GoogleDriveCloudProfileStore(accountEmail);
-      const fresh = await store.read(PORTABLE_PROFILE_PRIMARY_KEY);
-      if (
-        contextKeyRef.current !== restoreContextKey
-        || fresh.state !== 'found'
-        || fresh.revisionTag !== readyState.baselineRevisionTag
-        || fresh.profile.profileId !== profileId
-      ) {
-        setState({
-          phase: 'needs-review',
-          message: 'My List changed on this device or in Orion Cloud before restore. Orion stopped without replacing anything.',
-        });
-        return;
-      }
+      await runPortableProfileCloudTransaction(profileId, async () => {
+        if (!canProceed()) return;
+        if (contextKeyRef.current !== restoreContextKey) {
+          setState({ phase: 'needs-review', message: 'My List changed. Check again.' });
+          return;
+        }
+        if (loadMyListSyncCheckpointV1(profileId)) {
+          setState({ phase: 'idle' });
+          steady.refresh();
+          return;
+        }
+        const nativeStore = new GoogleDriveCloudProfileStore(accountEmail);
+        const store = {
+          read: (key: string) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.read(key);
+          },
+          write: (key: string, request: Parameters<typeof nativeStore.write>[1]) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.write(key, request);
+          },
+        };
+        const fresh = await store.read(PORTABLE_PROFILE_PRIMARY_KEY);
+        if (!canProceed()) return;
+        if (
+          contextKeyRef.current !== restoreContextKey
+          || fresh.state !== 'found'
+          || fresh.revisionTag !== readyState.baselineRevisionTag
+          || fresh.profile.profileId !== profileId
+        ) {
+          setState({
+            phase: 'needs-review',
+            message: 'My List changed on this device or in Orion Cloud before restore. Orion stopped without replacing anything.',
+          });
+          return;
+        }
 
-      const cloudPreview = buildPortableMyListPreviewFromProfileV1(fresh.profile);
-      const cloudNamespaceSignature = portableMyListNamespaceSignatureV1(fresh.profile);
-      if (
-        !cloudPreview
-        || !cloudNamespaceSignature
-        || cloudNamespaceSignature !== readyState.cloudNamespaceSignature
-        || portableMyListPreviewSignatureV1(cloudPreview) !== portableMyListPreviewSignatureV1(readyState.cloudPreview)
-      ) {
-        setState({
-          phase: 'needs-review',
-          message: 'My List in Orion Cloud changed before restore. Orion left this device untouched.',
-        });
-        return;
-      }
+        const cloudPreview = buildPortableMyListPreviewFromProfileV1(fresh.profile);
+        const cloudNamespaceSignature = portableMyListNamespaceSignatureV1(fresh.profile);
+        if (
+          !cloudPreview
+          || !cloudNamespaceSignature
+          || cloudNamespaceSignature !== readyState.cloudNamespaceSignature
+          || portableMyListPreviewSignatureV1(cloudPreview) !== portableMyListPreviewSignatureV1(readyState.cloudPreview)
+        ) {
+          setState({
+            phase: 'needs-review',
+            message: 'My List in Orion Cloud changed before restore. Orion left this device untouched.',
+          });
+          return;
+        }
 
-      const snapshot = buildLocalMyListSnapshotV1(cloudPreview);
-      // LibraryContext writes saved + savedOrder as one guarded replacement,
-      // then reads both native values back and verifies identities, count,
-      // ordering, and normalized content before returning this receipt.
-      const persisted = replaceMyListFromSync(snapshot.saved, snapshot.savedOrder);
-      const expectedIdentities = Object.keys(cloudPreview.records).sort();
-      if (
-        persisted.count !== cloudPreview.orderedKeys.length
-        || JSON.stringify(persisted.itemIdentities) !== JSON.stringify(expectedIdentities)
-        || JSON.stringify(persisted.savedOrder) !== JSON.stringify(snapshot.savedOrder)
-        || persisted.normalizedContentSignature !== portableMyListPreviewSignatureV1(cloudPreview)
-      ) {
-        throw new Error('MY_LIST_RESTORE_RECEIPT_MISMATCH');
-      }
-      saveMyListSyncCheckpointV1({
-        profileId,
-        localSignature: portableMyListPreviewSignatureV1(cloudPreview),
-        cloudNamespaceSignature,
-        verifiedAt: Date.now(),
+        const snapshot = buildLocalMyListSnapshotV1(cloudPreview);
+        // LibraryContext writes saved + savedOrder as one guarded replacement,
+        // then reads both native values back and verifies identities, count,
+        // ordering, and normalized content before returning this receipt.
+        const persisted = replaceMyListFromSync(snapshot.saved, snapshot.savedOrder);
+        const expectedIdentities = Object.keys(cloudPreview.records).sort();
+        if (
+          persisted.count !== cloudPreview.orderedKeys.length
+          || JSON.stringify(persisted.itemIdentities) !== JSON.stringify(expectedIdentities)
+          || JSON.stringify(persisted.savedOrder) !== JSON.stringify(snapshot.savedOrder)
+          || persisted.normalizedContentSignature !== portableMyListPreviewSignatureV1(cloudPreview)
+        ) {
+          throw new Error('MY_LIST_RESTORE_RECEIPT_MISMATCH');
+        }
+        if (!canProceed()) return;
+        saveMyListSyncCheckpointV1({
+          profileId,
+          localSignature: portableMyListPreviewSignatureV1(cloudPreview),
+          cloudNamespaceSignature,
+          verifiedAt: Date.now(),
+        });
+        // LibraryContext state changes will trigger the global coordinator with
+        // the restored local signature. Do not refresh synchronously here while
+        // React still exposes the pre-restore empty snapshot.
+        setState({ phase: 'synced' });
       });
-      // LibraryContext state changes will trigger the global coordinator with
-      // the restored local signature. Do not refresh synchronously here while
-      // React still exposes the pre-restore empty snapshot.
-      setState({ phase: 'synced' });
-    } catch {
+    } catch (error) {
+      if (!canProceed()) return;
+      if (isPortableProfileTransitionReservedError(error)) {
+        if (contextKeyRef.current === restoreContextKey) setState(state);
+        return;
+      }
       setState({
         phase: 'error',
         message: 'Orion could not write and verify My List on this device. Orion Cloud was not changed. You can try Restore again.',
@@ -584,7 +698,7 @@ export function MyListEnrollmentPreflight({
           disabled: !syncPolicy.ready,
           accessibilityLabel: 'Auto sync My List',
           accessibilityHint: 'Turns automatic My List sync through Orion Cloud on or off without deleting local or cloud data',
-          onValueChange: (enabled) => syncPolicy.setAutomatic('myList', enabled),
+          onValueChange: (enabled) => admissionOpen() && syncPolicy.setAutomatic('myList', enabled),
         } : undefined}
         action={showAction ? {
           label: actionLabel,
@@ -602,6 +716,7 @@ export function MyListEnrollmentPreflight({
           disabled: checking || syncing,
           busy: checking || syncing,
           onPress: () => {
+            if (!admissionOpen()) return;
             if (ready) {
               setShowSyncDialog(true);
             } else if (steadyActive) {
@@ -659,7 +774,7 @@ export function MyListEnrollmentPreflight({
             onPress: () => {
               const choice = reviewResolution;
               setReviewResolution(null);
-              if (choice) steady.resolveReview(choice);
+              if (choice && admissionOpen()) steady.resolveReview(choice);
             },
           },
         ]}

@@ -1,5 +1,6 @@
 import {
   PORTABLE_VIEWING_STATE_SCHEMA_VERSION,
+  normalizePortableWatchedValueV1,
   portableViewingKey,
   type PortableHistoryValueV1,
   type PortableProgressValueV1,
@@ -108,7 +109,9 @@ function watchedPreview(watched: Record<string, any>) {
   const accepted: Record<string, PortableWatchedValueV1> = {};
   const rejected: ViewingStatePreviewRejection[] = [];
 
-  for (const [localKey, raw] of Object.entries(watched || {})) {
+  const entries = Object.entries(watched || {});
+  let seriesSummaries = 0;
+  for (const [localKey, raw] of entries) {
     if (!raw || typeof raw !== 'object') {
       rejected.push({ key: localKey, reason: 'malformed-watched-record' });
       continue;
@@ -117,6 +120,7 @@ function watchedPreview(watched: Record<string, any>) {
       // Whole-series summaries are derived local cache, not portable Watched
       // truth. Ignore them at the portability boundary without treating them
       // as unsafe data or allowing them to influence sync signatures.
+      seriesSummaries++;
       continue;
     }
 
@@ -138,7 +142,7 @@ function watchedPreview(watched: Record<string, any>) {
     };
   }
 
-  return { accepted, rejected };
+  return { accepted, rejected, stored: entries.length, seriesSummaries };
 }
 
 export function buildMobilePortableWatchedPreviewV1(
@@ -149,6 +153,56 @@ export function buildMobilePortableWatchedPreviewV1(
     records: preview.accepted,
     rejectedKeys: preview.rejected.map((entry) => entry.key).sort(),
   };
+}
+
+/** Classify stored entries with the shared Watched validator before deduplication. */
+export function summarizeMobileWatchedRecords(watched: Record<string, unknown>) {
+  const entries = Object.values(watched || {});
+  const seen = new Set<string>();
+  let movies = 0;
+  let episodes = 0;
+  let seriesSummaries = 0;
+  let duplicates = 0;
+  let unsupported = 0;
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      unsupported++;
+      continue;
+    }
+    const raw = entry as Record<string, unknown>;
+    if (raw.is_series_summary || raw.derived_from_episodes) {
+      seriesSummaries++;
+      continue;
+    }
+
+    const episode = Boolean(raw.is_episode)
+      || raw.series_id != null
+      || raw.seriesId != null
+      || (raw.season != null && raw.episode != null);
+    const media = episode ? episodeIdentity(raw) : movieIdentity(raw);
+    const record = normalizePortableWatchedValueV1({
+      schemaVersion: PORTABLE_VIEWING_STATE_SCHEMA_VERSION,
+      kind: episode ? 'episode' : 'movie',
+      media: !episode && (raw.media_type ?? raw.mediaType) === 'tv' ? null : media,
+    });
+    if (!record) {
+      unsupported++;
+      continue;
+    }
+
+    const { mediaType, id, season, episode: episodeNumber } = record.media;
+    const key = portableViewingKey(mediaType, id, season, episodeNumber);
+    if (seen.has(key)) {
+      duplicates++;
+      continue;
+    }
+    seen.add(key);
+    if (record.kind === 'movie') movies++;
+    else episodes++;
+  }
+
+  return { stored: entries.length, movies, episodes, seriesSummaries, duplicates, unsupported };
 }
 
 function historyPreview(history: any[]) {
@@ -214,12 +268,12 @@ function progressPreview(progress: Record<string, any>, watched: Record<string, 
       rejected.push({ key, reason: 'unverified-progress' });
       continue;
     }
-    if (watched[key]) {
-      rejected.push({ key, reason: 'watched-truth-supersedes-progress' });
-      continue;
-    }
     if (!Number.isFinite(normalized.lastPlayedAt) || normalized.lastPlayedAt <= 0) {
       rejected.push({ key, reason: 'invalid-progress-time' });
+      continue;
+    }
+    if (watched[key]) {
+      rejected.push({ key, reason: 'watched-truth-supersedes-progress' });
       continue;
     }
 

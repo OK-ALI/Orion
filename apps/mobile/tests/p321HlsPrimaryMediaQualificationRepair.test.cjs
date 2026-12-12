@@ -23,7 +23,7 @@ test('V8.10 preserves opaque AES-128 media eligibility instead of requiring a pl
 });
 
 test('V8.10 traces safe first-segment failure shape before returning invalid-media', () => {
-  const probeIndex = broker.indexOf('val media = probeChild(context, fragment, 4096, false, mediaBytes = true)');
+  const probeIndex = broker.indexOf('val media = probeChild(context, fragment, 4096, false, mediaBytes = true, budget = budget)');
   const traceIndex = broker.indexOf('stage=hls-media-child', probeIndex);
   const returnIndex = broker.indexOf('if (media.code != null) return MediaProbe', probeIndex);
   assert.ok(probeIndex >= 0 && traceIndex > probeIndex && returnIndex > traceIndex,

@@ -41,7 +41,7 @@ test('P10.5-C4 keeps offline presentation local, ID-authoritative and locator-fr
   const resolver = finalizer.slice(resolverStart, resolverEnd);
   const classifier = module.slice(
     module.indexOf('fun classifyOfflinePlayback('),
-    module.indexOf('fun chooseDeviceStorageTarget('),
+    module.indexOf('fun verifyFinalizedOfflinePlayback('),
   );
   const bridgeClassifier = bridge.slice(
     bridge.indexOf('export async function classifyNativeOfflinePlaybackV1'),

@@ -61,8 +61,8 @@ export function saveViewingActivitySyncCheckpointV1(
   return normalized;
 }
 
-export function clearViewingActivitySyncCheckpointV1(profileId: string): void {
+export function clearViewingActivitySyncCheckpointV1(profileId: string, storage = mmkvStorageAdapter): void {
   const normalized = profileId.trim();
   if (!normalized) return;
-  mmkvStorageAdapter.remove(keyFor(normalized));
+  storage.remove(keyFor(normalized));
 }

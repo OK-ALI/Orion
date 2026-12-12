@@ -14,6 +14,7 @@ function portableFields(item: PortableMyListPreviewV1['records'][string]) {
     poster_path: item.posterPath,
     backdrop_path: item.backdropPath,
     year: item.year ?? '',
+    ...(item.shared === true ? { sharedFromOrion: true } : {}),
   };
 }
 
@@ -37,6 +38,8 @@ export function buildLocalMyListSnapshotV1(
     const item = preview.records[key];
     if (!item) throw new Error('Portable My List restore preview is inconsistent.');
     const existing = existingSaved[key];
+    // The verified portable record owns the marker, including its absence.
+    // Do not carry a stale local origin into a Cloud replacement.
     saved[key] = existing && typeof existing === 'object' && !Array.isArray(existing)
       ? { ...existing, ...portableFields(item) }
       : {
@@ -45,6 +48,7 @@ export function buildLocalMyListSnapshotV1(
           first_air_date: '',
           vote_average: null,
         };
+    if (item.shared !== true) delete saved[key].sharedFromOrion;
   }
   return { saved, savedOrder: [...preview.orderedKeys] };
 }

@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { recordDeviceMyListToggleV1 } from '../features/library/deviceLibraryRemovalIntent';
+import React, { createContext, useContext, useLayoutEffect, useState, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import {
   TmdbMediaItem,
   type ContinueWatchingEntry,
@@ -30,8 +31,23 @@ import {
 } from '../features/library/watchedState';
 import {
   replacePersistedMyListV1,
+  persistLocalMyListPairV1,
   type PersistedMyListReceiptV1,
 } from '../features/library/myListPersistence';
+import {
+  assertLibraryWriteAllowedV1,
+  canWriteLibraryV1,
+  deferLibraryWriteUntilTransitionReleasedV1,
+  getLibraryRuntimeTransitionCompletionVersionV1,
+  subscribeLibraryRuntimeTransitionsV1,
+} from '../features/library/libraryRuntimeTransitionCoordinator';
+
+let deferredPlaybackSequence = 0;
+
+function portableDeferredImagePath(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= 512 && /^\/[A-Za-z0-9_./-]+$/.test(value)
+    && !value.startsWith('//') && !value.includes('..') ? value : null;
+}
 
 function getLibraryMediaType(item: any = {}) {
   return item.media_type || (item.first_air_date || item.name ? "tv" : "movie");
@@ -147,62 +163,133 @@ function safeParse(str: string | null, fallback: any) {
   try { return JSON.parse(str); } catch { return fallback; }
 }
 
-export function LibraryProvider({ children, storage }: { children: React.ReactNode; storage: IStorageAdapter }) {
+// The default keeps isolated engine/test hosts compatible; the sole app root
+// supplies a live, exact-epoch admission check and retiring playback guard.
+const allowStandaloneLibrary = () => true;
+const denyRetiringPlayback = () => false;
+export function LibraryProvider({ children, storage, profileId = null,
+  isAdmissionOpen = allowStandaloneLibrary, canPersistRetiringPlayback = denyRetiringPlayback,
+}: { children: React.ReactNode; storage: IStorageAdapter; profileId?: string | null;
+  isAdmissionOpen?: () => boolean; canPersistRetiringPlayback?: () => boolean;
+}) {
   const [saved, setSaved] = useState<Record<string, any>>(() => safeParse(storage.get(STORAGE_KEYS.SAVED), {}));
   const [savedOrder, setSavedOrder] = useState<string[]>(() => safeParse(storage.get(STORAGE_KEYS.SAVED_ORDER), []));
   const [history, setHistory] = useState<any[]>(() => safeParse(storage.get(STORAGE_KEYS.HISTORY), []));
   const [watched, setWatched] = useState<Record<string, any>>(() => safeParse(storage.get(STORAGE_KEYS.WATCHED), {}));
   const [progress, setProgress] = useState<Record<string, any>>(() => safeParse(storage.get(STORAGE_KEYS.PROGRESS), {}));
+  const getTransitionCompletionVersion = useCallback(
+    () => getLibraryRuntimeTransitionCompletionVersionV1(profileId),
+    [profileId],
+  );
+  const transitionCompletionVersion = useSyncExternalStore(
+    subscribeLibraryRuntimeTransitionsV1,
+    getTransitionCompletionVersion,
+    () => 0,
+  );
 
   const savedRef = useRef(saved);
+  const savedOrderRef = useRef(savedOrder);
   const watchedRef = useRef(watched);
   const historyRef = useRef(history);
   const progressRef = useRef(progress);
   const metadataRequestsRef = useRef(new Map<string, Promise<void>>());
 
-  useEffect(() => { savedRef.current = saved; }, [saved]);
-  useEffect(() => { watchedRef.current = watched; }, [watched]);
-  useEffect(() => { historyRef.current = history; }, [history]);
-  useEffect(() => { progressRef.current = progress; }, [progress]);
+  // The refs are the authoritative synchronous writer state. Every mutation
+  // updates them directly; a delayed passive effect must not restore old state.
+  const transitionCompletionVersionRef = useRef(transitionCompletionVersion);
+  const boundStorageRef = useRef(storage);
+  const boundAdmissionRef = useRef(isAdmissionOpen);
+  const boundProfileRef = useRef(profileId);
+  const rehydrate = useCallback((version: number) => {
+    // A reconciliation engine writes through its explicit storage port rather
+    // than LibraryContext. Rehydrate every collection after the fence releases
+    // so the mounted UI reflects the verified durable result.
+    const nextSaved = safeParse(storage.get(STORAGE_KEYS.SAVED), {});
+    const nextSavedOrder = safeParse(storage.get(STORAGE_KEYS.SAVED_ORDER), []);
+    const nextWatched = safeParse(storage.get(STORAGE_KEYS.WATCHED), {});
+    const nextHistory = safeParse(storage.get(STORAGE_KEYS.HISTORY), []);
+    const nextProgress = safeParse(storage.get(STORAGE_KEYS.PROGRESS), {});
+    transitionCompletionVersionRef.current = version;
+    boundProfileRef.current = profileId;
+    boundStorageRef.current = storage;
+    boundAdmissionRef.current = isAdmissionOpen;
+    savedRef.current = nextSaved;
+    savedOrderRef.current = nextSavedOrder;
+    watchedRef.current = nextWatched;
+    historyRef.current = nextHistory;
+    progressRef.current = nextProgress;
+    setSaved(nextSaved);
+    setSavedOrder(nextSavedOrder);
+    setWatched(nextWatched);
+    setHistory(nextHistory);
+    setProgress(nextProgress);
+  }, [storage, profileId, isAdmissionOpen]);
+  const isCurrentBinding = useCallback(() => boundStorageRef.current === storage
+    && boundProfileRef.current === profileId && boundAdmissionRef.current === isAdmissionOpen,
+    [storage, profileId, isAdmissionOpen]);
+  const refreshAfterRelease = useCallback(() => {
+    const version = getLibraryRuntimeTransitionCompletionVersionV1(profileId);
+    if (transitionCompletionVersionRef.current !== version) rehydrate(version);
+  }, [profileId, rehydrate]);
+  const canAdmit = useCallback(() => {
+    if (!isCurrentBinding() || !isAdmissionOpen()) return false;
+    // A synchronous release listener can write before React commits the
+    // external-store notification. Rebase before using any collection ref.
+    if (canWriteLibraryV1(profileId)) refreshAfterRelease();
+    return isCurrentBinding() && isAdmissionOpen();
+  }, [isCurrentBinding, isAdmissionOpen, profileId, refreshAfterRelease]);
+  useLayoutEffect(() => {
+    const previousVersion = transitionCompletionVersionRef.current;
+    if (transitionCompletionVersion === previousVersion && isCurrentBinding()) return;
+    // Read the live counter, not a possibly stale render snapshot.
+    rehydrate(getLibraryRuntimeTransitionCompletionVersionV1(profileId));
+  }, [transitionCompletionVersion, isCurrentBinding, rehydrate, profileId]);
 
   const getMediaType = useCallback((item: any) => getLibraryMediaType(item), []);
 
   const toggleSave = useCallback((item: TmdbMediaItem) => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     const mediaType = getMediaType(item);
     const key = `${mediaType}_${item.id}`;
     const current = savedRef.current;
     const next = { ...current };
 
+    const previousOrder = savedOrderRef.current.length ? savedOrderRef.current : Object.keys(current);
+    let order: string[];
     if (current[key]) {
       delete next[key];
-      setSavedOrder(prev => {
-        const order = (prev.length ? prev : Object.keys(current)).filter(k => k !== key);
-        storage.set(STORAGE_KEYS.SAVED_ORDER, JSON.stringify(order));
-        return order;
-      });
+      order = previousOrder.filter(k => k !== key);
     } else {
-      next[key] = toLibraryRecord(item, mediaType);
-      setSavedOrder(prev => {
-        const order = [...(prev.length ? prev : Object.keys(current)), key];
-        storage.set(STORAGE_KEYS.SAVED_ORDER, JSON.stringify(order));
-        return order;
-      });
+      const { sharedFromOrion: _origin, ...catalogItem } = item as TmdbMediaItem & { sharedFromOrion?: unknown };
+      next[key] = toLibraryRecord(catalogItem, mediaType);
+      order = [...previousOrder, key];
     }
-
+    // Keep both durable keys consistent before yielding to an account transition.
+    // React state updaters must not perform delayed storage writes.
+    const deviceBefore = profileId === null ? {saved:storage.get(STORAGE_KEYS.SAVED), savedOrder:storage.get(STORAGE_KEYS.SAVED_ORDER)} : null;
+    persistLocalMyListPairV1(storage, next, order);
+    if (deviceBefore) recordDeviceMyListToggleV1(storage, deviceBefore, key, !!current[key]);
     savedRef.current = next;
+    savedOrderRef.current = order;
     setSaved(next);
-    storage.set(STORAGE_KEYS.SAVED, JSON.stringify(next));
-  }, [getMediaType]);
+    setSavedOrder(savedOrderRef.current);
+  }, [getMediaType, profileId, storage, canAdmit]);
 
   const replaceMyListFromSync = useCallback((nextSaved: Record<string, any>, nextSavedOrder: string[]) => {
+    if (!canAdmit()) throw Error('LIBRARY_STARTUP_ADMISSION_CLOSED');
+    assertLibraryWriteAllowedV1(profileId);
     const persisted = replacePersistedMyListV1(storage, nextSaved, nextSavedOrder);
     savedRef.current = persisted.saved;
+    savedOrderRef.current = [...persisted.savedOrder];
     setSaved(persisted.saved);
-    setSavedOrder([...persisted.savedOrder]);
+    setSavedOrder(savedOrderRef.current);
     return persisted;
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const replaceWatchedFromSync = useCallback((nextWatched: Record<string, any>) => {
+    if (!canAdmit()) throw Error('LIBRARY_STARTUP_ADMISSION_CLOSED');
+    assertLibraryWriteAllowedV1(profileId);
     const previousWatched = storage.get(STORAGE_KEYS.WATCHED);
     try {
       storage.set(STORAGE_KEYS.WATCHED, JSON.stringify(nextWatched));
@@ -217,7 +304,7 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
     }
     watchedRef.current = nextWatched;
     setWatched(nextWatched);
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const isSaved = useCallback((item: TmdbMediaItem) => {
     const key = `${getMediaType(item)}_${item.id}`;
@@ -225,6 +312,8 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
   }, [getMediaType]);
 
   const replaceViewingActivityFromSync = useCallback((nextHistory: any[], nextProgress: Record<string, any>) => {
+    if (!canAdmit()) throw Error('LIBRARY_STARTUP_ADMISSION_CLOSED');
+    assertLibraryWriteAllowedV1(profileId);
     const previousHistory = storage.get(STORAGE_KEYS.HISTORY);
     const previousProgress = storage.get(STORAGE_KEYS.PROGRESS);
     try {
@@ -246,7 +335,7 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
     progressRef.current = nextProgress;
     setHistory(nextHistory);
     setProgress(nextProgress);
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const getWatchedKey = useCallback((item: any, options?: { isEpisode?: boolean, seriesId?: number | string }) => {
     if (options?.isEpisode && options.seriesId) {
@@ -256,6 +345,8 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
   }, [getMediaType]);
 
   const markWatched = useCallback((item: any, options?: { isEpisode?: boolean, seriesId?: number | string }) => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     const key = getWatchedKey(item, options);
     const mediaType = getMediaType(item);
 
@@ -273,9 +364,11 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
     watchedRef.current = next;
     setWatched(next);
     storage.set(STORAGE_KEYS.WATCHED, JSON.stringify(next));
-  }, [getWatchedKey, getMediaType]);
+  }, [getWatchedKey, getMediaType, profileId, storage, canAdmit]);
 
   const markUnwatched = useCallback((item: any, options?: { isEpisode?: boolean, seriesId?: number | string }) => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     const next = options?.isEpisode && options.seriesId
       ? withoutEpisodeWatched(watchedRef.current, options.seriesId, item)
       : (() => {
@@ -288,7 +381,7 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
     watchedRef.current = next;
     setWatched(next);
     storage.set(STORAGE_KEYS.WATCHED, JSON.stringify(next));
-  }, [getWatchedKey]);
+  }, [getWatchedKey, profileId, storage, canAdmit]);
 
   const isWatched = useCallback((item: any, options?: { isEpisode?: boolean, seriesId?: number | string }) => {
     if (options?.isEpisode && options.seriesId) {
@@ -303,46 +396,56 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
   ), []);
 
   const reconcileSeriesWatched = useCallback((series: any) => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     if (!series || series.id == null) return;
     const next = withSeriesWatchedSummary(watchedRef.current, series);
     if (next === watchedRef.current) return;
     watchedRef.current = next;
     setWatched(next);
     storage.set(STORAGE_KEYS.WATCHED, JSON.stringify(next));
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const markSeasonWatched = useCallback((series: any, seasonNumber: number, episodes: any[]) => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     const next = withSeasonWatched(watchedRef.current, series, seasonNumber, episodes);
     if (next === watchedRef.current) return;
     watchedRef.current = next;
     setWatched(next);
     storage.set(STORAGE_KEYS.WATCHED, JSON.stringify(next));
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const markSeasonUnwatched = useCallback((seriesId: number | string, seasonNumber: number, episodes: any[]) => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     const next = withoutSeasonWatched(watchedRef.current, seriesId, seasonNumber, episodes);
     if (next === watchedRef.current) return;
     watchedRef.current = next;
     setWatched(next);
     storage.set(STORAGE_KEYS.WATCHED, JSON.stringify(next));
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const isSeasonWatched = useCallback((seriesId: number | string, seasonNumber: number, episodes: any[]) => (
     isSeasonWatchedCollection(watchedRef.current, seriesId, seasonNumber, episodes)
   ), []);
 
   const clearHistory = useCallback(() => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     historyRef.current = [];
     setHistory([]);
     storage.set(STORAGE_KEYS.HISTORY, JSON.stringify([]));
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const removeHistoryEntry = useCallback((key: string) => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     const next = withoutHistoryEntry(historyRef.current, key);
     historyRef.current = next;
     setHistory(next);
     storage.set(STORAGE_KEYS.HISTORY, JSON.stringify(next));
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const getProgressKey = useCallback((
     mediaType: 'movie' | 'tv',
@@ -354,14 +457,18 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
   }, []);
 
   const removeProgress = useCallback((key: string) => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     const next = withoutProgressRecord(progressRef.current, key);
     if (next === progressRef.current) return;
     progressRef.current = next;
     setProgress(next);
     storage.set(STORAGE_KEYS.PROGRESS, JSON.stringify(next));
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const markProgressWatched = useCallback((key: string) => {
+    if (!canAdmit()) return;
+    if (!canWriteLibraryV1(profileId)) return;
     const next = markProgressRecordWatched(progressRef.current, watchedRef.current, key);
     if (!next) return;
     watchedRef.current = next.watched;
@@ -370,14 +477,14 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
     setProgress(next.progress);
     storage.set(STORAGE_KEYS.WATCHED, JSON.stringify(next.watched));
     storage.set(STORAGE_KEYS.PROGRESS, JSON.stringify(next.progress));
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   const getContinueWatching = useCallback(
     () => selectContinueWatching(progressRef.current, watchedRef.current),
     [],
   );
 
-  const recordPlayback = useCallback(({
+  const persistPlayback = useCallback(({
     item,
     mediaType,
     currentTime,
@@ -389,19 +496,7 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
     evidence = null,
     sessionId = null,
     completionVerified = false,
-  }: {
-    item: any;
-    mediaType: 'movie' | 'tv';
-    currentTime: number;
-    duration: number;
-    sourceId?: string | null;
-    sourceVariant?: SourceVariant;
-    season?: number | null;
-    episode?: number | null;
-    evidence?: MobilePlaybackEvidence | null;
-    sessionId?: string | null;
-    completionVerified?: boolean;
-  }) => {
+  }: Parameters<LibraryContextType['recordPlayback']>[0]) => {
     const id = item?.id;
     if (id == null || !canPersistVerifiedPlayback(evidence, sessionId)) return;
     const safeCurrent = Math.max(0, Number(currentTime) || 0);
@@ -492,6 +587,73 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
     updateMobileDiagnostics({ lastHistoryPersistedAt: updatedAt });
   }, [getProgressKey, storage]);
 
+  const recordPlayback = useCallback((input: Parameters<LibraryContextType['recordPlayback']>[0]) => {
+    const id = input.item?.id;
+    if (id == null || !canPersistVerifiedPlayback(input.evidence ?? null, input.sessionId ?? null)) return;
+    if (!isCurrentBinding()) return;
+    if (!canAdmit() && !canPersistRetiringPlayback()) return;
+    if (!canWriteLibraryV1(profileId)) {
+      const deferred = deferLibraryWriteUntilTransitionReleasedV1(profileId, () => {
+        // Reconciliation may have replaced the durable target while playback
+        // was fenced. Rebase the deferred event on the post-transition bytes
+        // instead of replaying stale React refs over the reconciled library.
+        watchedRef.current = safeParse(storage.get(STORAGE_KEYS.WATCHED), {});
+        historyRef.current = safeParse(storage.get(STORAGE_KEYS.HISTORY), []);
+        progressRef.current = safeParse(storage.get(STORAGE_KEYS.PROGRESS), {});
+        setWatched(watchedRef.current);
+        setHistory(historyRef.current);
+        setProgress(progressRef.current);
+        persistPlayback(input);
+      }, () => {
+        // The opted-in reconciliation owner calls this only while both
+        // writer scopes are fenced. Ordinary playback and legacy transitions
+        // do not construct a durable payload. No raw stream URLs are captured.
+        const observedAt = Date.now();
+        const evidence = input.evidence;
+        if (evidence !== 'native-video-event' && evidence !== 'provider-video-event' && evidence !== 'provider-message') {
+          throw new Error('LIBRARY_DEFERRED_PLAYBACK_UNVERIFIED');
+        }
+        if (typeof input.sessionId !== 'string' || !/^[1-9]\d*$/.test(String(id))) {
+          throw new Error('LIBRARY_DEFERRED_PLAYBACK_UNVERIFIED');
+        }
+        const item = input.item;
+        const isDate = (value: unknown): value is string => {
+          if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+          const date = new Date(value + 'T00:00:00Z');
+          return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+        };
+        const metadata = {
+          ...(isDate(item.release_date) ? { releaseDate: item.release_date } : {}),
+          ...(isDate(item.first_air_date) ? { firstAirDate: item.first_air_date } : {}),
+          ...(typeof item.vote_average === 'number' && Number.isFinite(item.vote_average) && item.vote_average >= 0 && item.vote_average <= 10 ? { voteAverage: item.vote_average } : {}),
+          ...(Array.isArray(item.genre_ids) && item.genre_ids.length <= 32 && [...item.genre_ids].every((v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0) && new Set(item.genre_ids).size === item.genre_ids.length ? { genreIds: [...item.genre_ids] } : {}),
+          ...(typeof item.original_language === 'string' && /^[a-z]{2,3}$/.test(item.original_language) ? { originalLanguage: item.original_language } : {}),
+        };
+        return {
+          eventId: `playback-${observedAt}-${++deferredPlaybackSequence}`,
+          profileId, id: Number(id), mediaType: input.mediaType,
+          title: getLibraryTitle(item), year: Number(getLibraryYear(item)) || null,
+          season: input.season ?? null, episode: input.episode ?? null,
+          posterPath: portableDeferredImagePath(item.poster_path || item.posterPath),
+          backdropPath: portableDeferredImagePath(item.backdrop_path || item.backdropPath),
+          seriesTitle: item.series_title || item.seriesTitle || null,
+          episodeTitle: item.episode_title || item.episodeTitle || null,
+          currentTime: Math.max(0, Number(input.currentTime) || 0),
+          duration: Math.max(0, Number(input.duration) || 0),
+          evidence, sessionId: input.sessionId, sourceId: input.sourceId || null,
+          sourceVariant: input.sourceVariant ?? null,
+          completionVerified: input.completionVerified === true, observedAt,
+          ...(Object.keys(metadata).length ? { metadata } : {}),
+        };
+      });
+      if (deferred || !canWriteLibraryV1(profileId)) return;
+    }
+    if (!isCurrentBinding()) return;
+    refreshAfterRelease();
+    if (!isCurrentBinding() || (!canAdmit() && !canPersistRetiringPlayback()) || !canWriteLibraryV1(profileId)) return;
+    persistPlayback(input);
+  }, [persistPlayback, profileId, storage, canAdmit, canPersistRetiringPlayback, isCurrentBinding, refreshAfterRelease]);
+
   const getPlaybackSourcePreference = useCallback((mediaType: 'movie' | 'tv', id: string | number) => {
     const legacy = mediaType === 'tv' ? getAnimeAffinity(String(id)) : null;
     return resolveSourcePreference(storage, mediaType, id, progressRef.current, historyRef.current,
@@ -511,6 +673,7 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
   const enrichPlaybackMetadata = useCallback((key: string): Promise<void> => {
     const existingRequest = metadataRequestsRef.current.get(key);
     if (existingRequest) return existingRequest;
+    const completionVersion = getLibraryRuntimeTransitionCompletionVersionV1(profileId);
     const task = (async () => {
       const progressEntry = normalizePlaybackProgress(key, progressRef.current[key]);
       if (!progressEntry) return;
@@ -531,6 +694,9 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
         ? await tmdbFetch<any>(`/tv/${mediaIdentity.id}/season/${mediaIdentity.season}/episode/${mediaIdentity.episode}`).catch(() => null)
         : null;
       if (!details && !episodeDetails) return;
+      if (!canAdmit()) return;
+      if (!canWriteLibraryV1(profileId)) return;
+      if (getLibraryRuntimeTransitionCompletionVersionV1(profileId) !== completionVersion) return;
 
       const latest = normalizePlaybackProgress(key, progressRef.current[key]);
       if (!latest) return;
@@ -574,7 +740,7 @@ export function LibraryProvider({ children, storage }: { children: React.ReactNo
     })().finally(() => metadataRequestsRef.current.delete(key));
     metadataRequestsRef.current.set(key, task);
     return task;
-  }, []);
+  }, [profileId, storage, canAdmit]);
 
   // Browsing surfaces only subscribe to collection state. Playback progress/history writes
   // must not wake every MediaCard, Hero slide, or Media Detail watched control.

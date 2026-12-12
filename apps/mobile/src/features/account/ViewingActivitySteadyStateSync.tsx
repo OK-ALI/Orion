@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { startPortableProfileAutoSyncHeartbeat } from './portableProfileAutoSyncHeartbeat';
-import { runPortableProfileCloudTransaction } from './portableProfileCloudTransactionCoordinator';
+import { runPortableProfileCloudTransaction, isPortableProfileTransitionReservedError } from './portableProfileCloudTransactionCoordinator';
 import { reconcilePortableViewingActivitySteadyStateSyncV1, resolvePortableViewingActivitySteadyStateConflictV1 } from '@orion/shared/api';
 import { PORTABLE_PROFILE_PRIMARY_KEY, portableViewingActivityTruthSignatureV1, type PortableViewingActivityPreviewV1, type PortableViewingActivityStateV1 } from '@orion/shared/types';
 import { useOrionAccount } from '../../context/AccountContext';
@@ -75,6 +75,7 @@ export function ViewingActivitySteadyStateSyncProvider({ children }: { children:
     internetReachable: network.internetReachable,
     policyReady: syncPolicy.ready,
     libraryProfileReady: libraryProfile.cloudEligible,
+    isAdmissionOpen: libraryProfile.isAdmissionOpen,
     libraryProfileId: libraryProfile.profileId,
     automatic,
     localTruthSignature,
@@ -86,6 +87,7 @@ export function ViewingActivitySteadyStateSyncProvider({ children }: { children:
     internetReachable: network.internetReachable,
     policyReady: syncPolicy.ready,
     libraryProfileReady: libraryProfile.cloudEligible,
+    isAdmissionOpen: libraryProfile.isAdmissionOpen,
     libraryProfileId: libraryProfile.profileId,
     automatic,
     localTruthSignature,
@@ -129,6 +131,7 @@ export function ViewingActivitySteadyStateSyncProvider({ children }: { children:
   reconcileRef.current = async (mode) => {
     if (!mountedRef.current || busyRef.current) return;
     const start = latestRef.current;
+    if (!start.isAdmissionOpen()) return;
     const profile = start.profile;
     const startPreview = readLocalPreview();
     const startCount = { history: Object.keys(startPreview.history).length, progress: Object.keys(startPreview.progress).length };
@@ -165,7 +168,8 @@ export function ViewingActivitySteadyStateSyncProvider({ children }: { children:
     const sameAccount = () => mountedRef.current
       && latestRef.current.profile?.accountId === operationProfileId
       && latestRef.current.libraryProfileReady
-      && latestRef.current.libraryProfileId === operationProfileId;
+      && latestRef.current.libraryProfileId === operationProfileId
+        && start.isAdmissionOpen();
     const automaticStillAllowed = () => mode === 'manual' || latestRef.current.automatic;
     const canMutate = () => sameAccount() && automaticStillAllowed();
     busyRef.current = true;
@@ -225,6 +229,7 @@ export function ViewingActivitySteadyStateSyncProvider({ children }: { children:
       });
     } catch (error) {
       if (!sameAccount()) return;
+      if (isPortableProfileTransitionReservedError(error)) return;
       reportGoogleDriveCloudFailure('viewingActivity', error);
       setStatus({ phase: 'error', hasCheckpoint: true, count: startCount, message: describeGoogleDriveCloudFailure('Viewing Activity', error) });
     } finally {
@@ -240,6 +245,7 @@ export function ViewingActivitySteadyStateSyncProvider({ children }: { children:
     if (!mountedRef.current || busyRef.current) return;
     void (async () => {
       const start = latestRef.current;
+      if (!start.isAdmissionOpen()) return;
       const profile = start.profile;
       if (start.accountPhase !== 'signed-in' || !profile || !start.libraryProfileReady || start.libraryProfileId !== profile.accountId) return;
       const checkpoint = loadViewingActivitySyncCheckpointV1(profile.accountId);
@@ -255,7 +261,8 @@ export function ViewingActivitySteadyStateSyncProvider({ children }: { children:
       const sameAccount = () => mountedRef.current
         && latestRef.current.profile?.accountId === operationProfileId
         && latestRef.current.libraryProfileReady
-        && latestRef.current.libraryProfileId === operationProfileId;
+        && latestRef.current.libraryProfileId === operationProfileId
+        && start.isAdmissionOpen();
       busyRef.current = true;
       try {
         await runPortableProfileCloudTransaction(operationProfileId, async () => {
@@ -290,8 +297,9 @@ export function ViewingActivitySteadyStateSyncProvider({ children }: { children:
           ? { phase: 'synced', hasCheckpoint: true, count: result.count, message: 'Viewing Activity is verified across this device and Orion Cloud.' }
           : { phase: 'paused', hasCheckpoint: true, count: result.count, message: 'Viewing Activity synced. Automatic sync remains paused on this device.' });
         });
-      } catch {
+      } catch (error) {
         if (!sameAccount()) return;
+        if (isPortableProfileTransitionReservedError(error)) return;
         setStatus({ phase: 'error', hasCheckpoint: true, count: startCount, message: 'Orion could not verify the Viewing Activity resolution. Nothing was marked as synced.' });
       } finally {
         busyRef.current = false;

@@ -90,7 +90,10 @@ test("P10.7 verifies Google and TMDB configuration in the embedded bundle withou
   assert.doesNotMatch(layout, /DEFAULT_TMDB_TOKEN|eyJhbGciOiJIUzI1NiJ9/);
   assert.match(context, /GOOGLE_CLIENT_ID_MISSING/);
   assert.match(context, /This Orion build is missing its Google sign-in configuration/);
-  assert.match(settings, /This Orion build is missing its Google sign-in configuration/);
+  assert.match(settings, /nativeGoogleAvailable && !googleConfigured && \(/);
+  assert.match(settings, /Google sign-in is unavailable right now\./);
+  assert.match(settings, /!nativeGoogleAvailable && \(/);
+  assert.match(settings, /Google sign-in is unavailable on this device\./);
 });
 
 test("P10.7 SAF publication is exclusive-first, single-owner, bounded, and still deeply verified", () => {

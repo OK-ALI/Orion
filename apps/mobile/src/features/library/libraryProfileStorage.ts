@@ -82,7 +82,7 @@ function readManifest(storage: IStorageAdapter, scope: LibraryProfileScopeV1): M
       || (parsed.state !== 'staging' && parsed.state !== 'ready')
       || (parsed.sourceScopeId !== null && typeof parsed.sourceScopeId !== 'string')
       || (scope.kind === 'local' && (parsed.state !== 'ready' || parsed.sourceScopeId !== null))
-      || (scope.kind === 'google' && parsed.sourceScopeId !== LOCAL_SCOPE_ID)
+      || (scope.kind === 'google' && parsed.sourceScopeId !== LOCAL_SCOPE_ID && parsed.sourceScopeId !== null)
       || typeof parsed.createdAt !== 'number'
       || !Number.isFinite(parsed.createdAt)
       || parsed.createdAt < 0
@@ -110,7 +110,8 @@ function writeManifest(
   sourceScopeId: string | null,
   createdAt: number,
 ): void {
-  storage.set(manifestKey(scope), JSON.stringify({
+  const key = manifestKey(scope);
+  const raw = JSON.stringify({
     schemaVersion: LIBRARY_PROFILE_STORAGE_SCHEMA_VERSION,
     kind: scope.kind,
     scopeId: scope.scopeId,
@@ -119,11 +120,13 @@ function writeManifest(
     sourceScopeId,
     createdAt,
     updatedAt: Date.now(),
-  } satisfies LibraryProfileManifestV1));
+  } satisfies LibraryProfileManifestV1);
+  storage.set(key, raw);
+  if (storage.get(key) !== raw) throw Error('LIBRARY_PROFILE_MANIFEST_VERIFY_FAILED');
 }
 
 function captureLibrarySnapshot(
-  storage: IStorageAdapter,
+  storage: Pick<IStorageAdapter, 'get'>,
   resolveKey: (key: LibraryProfileDataKey) => string,
 ): Record<LibraryProfileDataKey, string | null> {
   return Object.fromEntries(
@@ -210,9 +213,33 @@ export function ensureLocalLibraryProfileV1(storage: IStorageAdapter): PreparedL
   };
 }
 
+export type GoogleLibraryPreparationChoice = 'separate' | 'copy';
+export type DeviceLibraryCopyEvidence = Readonly<Record<LibraryProfileDataKey, string | null>>;
+
+export function inspectGoogleLibraryCopyChoiceV1(storage: IStorageAdapter, profileId: string): DeviceLibraryCopyEvidence | null {
+  const account = requireUsableManifest(readManifest(storage, googleLibraryProfileScopeV1(profileId)));
+  if (account?.state === 'ready') return null;
+  const device = ensureLocalLibraryProfileV1(storage);
+  const snapshot = captureLibrarySnapshot(device.storage, key => key);
+  const populated = LEGACY_LIBRARY_KEYS.some(key => {
+    if (snapshot[key] === null) return false;
+    const value: unknown = JSON.parse(snapshot[key]!);
+    if (!value || typeof value !== 'object' || Array.isArray(value) !== (key === 'history' || key === 'savedOrder')) {
+      throw Error('LIBRARY_PROFILE_COPY_INPUT_INVALID');
+    }
+    return Object.keys(value).length > 0;
+  });
+  return populated ? Object.freeze(snapshot) : null;
+}
+
+export function deviceLibraryCopyEvidenceMatchesV1(a: DeviceLibraryCopyEvidence, b: DeviceLibraryCopyEvidence): boolean {
+  return snapshotsMatch(a, b);
+}
+
 export function prepareGoogleLibraryProfileV1(
   storage: IStorageAdapter,
   profileId: string,
+  choice: GoogleLibraryPreparationChoice = 'separate',
 ): PreparedLibraryProfileV1 {
   const scope = googleLibraryProfileScopeV1(profileId);
   const existing = requireUsableManifest(readManifest(storage, scope));
@@ -224,15 +251,20 @@ export function prepareGoogleLibraryProfileV1(
     };
   }
 
-  const local = ensureLocalLibraryProfileV1(storage);
-  const sourceSnapshot = captureLibrarySnapshot(local.storage, (key) => key);
-  copySnapshotIntoScope(storage, sourceSnapshot, scope);
+  const targetSnapshot = captureLibrarySnapshot(storage, key => scopedKey(scope, key));
+  if (!existing && LEGACY_LIBRARY_KEYS.some(key => targetSnapshot[key] !== null)) {
+    throw Error('LIBRARY_PROFILE_UNOWNED_DATA');
+  }
+  const copy = choice === 'copy';
+  const sourceSnapshot = copy
+    ? captureLibrarySnapshot(openReadyLibraryProfileV1(storage, null).storage, key => key)
+    : captureLibrarySnapshot({get: () => null}, key => key);
   const createdAt = existing?.createdAt ?? Date.now();
 
-  // Staging is written only after the complete account-scoped copy read-backs
-  // exactly. Cloud checkpoints are retired by the account orchestration layer
-  // before this manifest is allowed to become ready.
-  writeManifest(storage, scope, 'staging', local.scope.scopeId, createdAt);
+  // Only an explicitly selected staging operation may populate this scope.
+  // The ready marker still follows complete read-back and checkpoint isolation.
+  writeManifest(storage, scope, 'staging', copy ? LOCAL_SCOPE_ID : null, createdAt);
+  copySnapshotIntoScope(storage, sourceSnapshot, scope);
 
   return {
     scope,
@@ -244,12 +276,13 @@ export function prepareGoogleLibraryProfileV1(
 export function finalizeGoogleLibraryProfileV1(storage: IStorageAdapter, profileId: string): void {
   const scope = googleLibraryProfileScopeV1(profileId);
   const manifest = requireUsableManifest(readManifest(storage, scope));
-  if (!manifest || manifest.state !== 'staging' || manifest.sourceScopeId !== LOCAL_SCOPE_ID) {
+  if (!manifest || manifest.state !== 'staging') {
     throw new Error('LIBRARY_PROFILE_NOT_STAGED');
   }
 
-  const local = ensureLocalLibraryProfileV1(storage);
-  const sourceSnapshot = captureLibrarySnapshot(local.storage, (key) => key);
+  const sourceSnapshot = manifest.sourceScopeId === LOCAL_SCOPE_ID
+    ? captureLibrarySnapshot(openReadyLibraryProfileV1(storage, null).storage, key => key)
+    : captureLibrarySnapshot({get: () => null}, key => key);
   const accountSnapshot = captureLibrarySnapshot(storage, (key) => scopedKey(scope, key));
   if (!snapshotsMatch(sourceSnapshot, accountSnapshot)) {
     throw new Error('LIBRARY_PROFILE_FINAL_VERIFY_FAILED');
@@ -257,5 +290,13 @@ export function finalizeGoogleLibraryProfileV1(storage: IStorageAdapter, profile
 
   // Commit last. Before this marker exists the account-scoped copy is never
   // treated as active library truth and therefore cannot participate in sync.
-  writeManifest(storage, scope, 'ready', local.scope.scopeId, manifest.createdAt);
+  writeManifest(storage, scope, 'ready', manifest.sourceScopeId, manifest.createdAt);
+}
+
+/** Opens an already-ready scope without creating, copying or migrating data. */
+export function openReadyLibraryProfileV1(storage: IStorageAdapter, profileId: string | null): PreparedLibraryProfileV1 {
+  const scope = profileId === null ? localLibraryProfileScopeV1() : googleLibraryProfileScopeV1(profileId);
+  const manifest = requireUsableManifest(readManifest(storage, scope));
+  if (!manifest || manifest.state !== 'ready') throw new Error('LIBRARY_PROFILE_NOT_READY');
+  return { scope, storage: createLibraryProfileStorageAdapterV1(storage, scope), needsFinalization: false };
 }

@@ -90,11 +90,14 @@ export async function resolvePortableMyListSteadyStateConflictV1(input: {
   applyLocalPreview: (preview: PortableMyListPreviewV1) => void | Promise<void>;
   readBackDelaysMs?: readonly number[];
   shouldProceed?: () => boolean | Promise<boolean>;
+  onStage?: (stage: 'checking' | 'applying' | 'verifying') => void;
 }): Promise<PortableMyListSteadyStateConflictResolutionResultV1> {
   if (input.checkpoint.profileId !== input.profileId) {
     return { state: 'needs-review', reason: 'readiness-changed', cloudWasWritten: false };
   }
 
+  const report = (stage: 'checking' | 'applying' | 'verifying') => { try { input.onStage?.(stage); } catch { /* Presentation only. */ } };
+  report('checking');
   const startLocal = await input.readLocalPreview();
   if (startLocal.rejectedKeys.length > 0) {
     return { state: 'needs-review', reason: 'readiness-changed', cloudWasWritten: false };
@@ -141,7 +144,9 @@ export async function resolvePortableMyListSteadyStateConflictV1(input: {
     }
     if (!(await canProceed(input.shouldProceed))) return { state: 'cancelled' };
 
+    report('applying');
     await input.applyLocalPreview(cloudPreview);
+    report('verifying');
     const applied = await input.readLocalPreview();
     const appliedSignature = portableMyListPreviewSignatureV1(applied);
     const targetSignature = portableMyListPreviewSignatureV1(cloudPreview);
@@ -167,6 +172,7 @@ export async function resolvePortableMyListSteadyStateConflictV1(input: {
   });
   if (!(await canProceed(input.shouldProceed))) return { state: 'cancelled' };
 
+  report('applying');
   const write = await input.store.write(input.profileKey, {
     profile: candidate,
     expectedRevisionTag: remote.revisionTag,
@@ -178,6 +184,7 @@ export async function resolvePortableMyListSteadyStateConflictV1(input: {
   const candidateNamespaceSignature = portableMyListNamespaceSignatureV1(candidate);
   if (!candidateNamespaceSignature) throw new Error('Portable My List conflict candidate could not be verified.');
 
+  report('verifying');
   let verifiedProfile: PortableProfileV3 | null = null;
   for (const delayMs of input.readBackDelaysMs || DEFAULT_READ_BACK_DELAYS_MS) {
     await wait(delayMs);

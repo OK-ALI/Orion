@@ -57,11 +57,11 @@ test('V8.11 applies both MIME tolerances to first and representative HLS media p
   assert.equal(strongOccurrences.length, 2);
   assert.match(
     broker,
-    /val media = probeChild\(context, fragment, 4096, false, mediaBytes = true\)\.let/,
+    /val media = probeChild\(context, fragment, 4096, false, mediaBytes = true, budget = budget\)\.let/,
   );
   assert.match(
     broker,
-    /val representativeProbe = probeChild\(context, representative\.url, 4096, false, mediaBytes = true\)\.let/,
+    /val representativeProbe = probeChild\(context, representative\.url, 4096, false, mediaBytes = true, budget = budget\)\.let/,
   );
 });
 

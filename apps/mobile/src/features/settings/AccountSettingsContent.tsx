@@ -1,10 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { OrionDialog } from '../../components/OrionDialog';
+import { LibrarySignOutDialog } from './LibrarySignOutDialog';
+import { executeLibraryCloudDisconnectionV1, type LibraryCloudDisconnectionResult } from '../library/libraryCloudDisconnection';
+import type { ReportLibraryOperation } from '../account/accountRetirementDiagnostics';
+import type { LibrarySignOutPreparation } from '../library/librarySignOutPreparation';
 import { createPortableProfileV3 } from '@orion/shared/types';
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { useOrionAccount } from '../../context/AccountContext';
+import { useOrionLibraryProfile } from '../account/LibraryProfileContext';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { usesContrastSafePresentation } from '../appearance/appearanceStudioContrast';
 import {
@@ -18,6 +22,8 @@ import { MyListEnrollmentPreflight } from './MyListEnrollmentPreflight';
 import { WatchedSyncControl } from './WatchedSyncControl';
 import { ViewingActivitySyncControl } from './ViewingActivitySyncControl';
 import { GoogleDriveStorageUsage } from './GoogleDriveStorageUsage';
+import { LibraryReconciliationEntry } from './LibraryReconciliationEntry';
+import { LocalLibrarySettingsRows } from './LocalLibrarySettingsRows';
 
 
 export async function runP82DriveStorageProbeForDiagnostics(accountEmail: string) {
@@ -74,24 +80,40 @@ export function AccountSettingsContent() {
     googleConfigured,
     nativeGoogleAvailable,
     signIn,
-    signOut,
+    runCloudAccountOperation,
+    waitForCloudAccountOperation,
     clearFeedback,
   } = useOrionAccount();
   const profile = state.profile;
+  const libraryProfile = useOrionLibraryProfile();
+  const admissionOpen = () => !!profile && libraryProfile.profileId === profile.accountId && libraryProfile.isAdmissionOpen();
   const busy = state.phase === 'restoring' || state.phase === 'signing-in' || state.phase === 'signing-out';
   const displayName = profile?.displayName || profile?.email || 'Orion profile';
   const driveNativeAvailable = isNativeGoogleDriveAuthorizationAvailable();
   const [drivePhase, setDrivePhase] = useState<'idle' | 'checking' | 'authorizing' | 'ready' | 'revoking' | 'cancelled' | 'error'>('idle');
-  const [driveFeedback, setDriveFeedback] = useState<'none' | 'removed' | 'revoke-error'>('none');
+  const [driveFeedback, setDriveFeedback] = useState<'none' | 'removed' | 'removed-saved' | 'removed-saved-late' | 'revoke-error'>('none');
+  const [playbackSaveFailed, setPlaybackSaveFailed] = useState(false);
   const [showDriveRemovalDialog, setShowDriveRemovalDialog] = useState(false);
+  const [showLibrarySignOut, setSignOutVisible] = useState(false);
+  const signOutOpenRef = useRef(false);
+  const setShowLibrarySignOut = useCallback((open: boolean) => {
+    signOutOpenRef.current = open;
+    setSignOutVisible(open);
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-
     setDriveFeedback('none');
+    setPlaybackSaveFailed(false);
     setShowDriveRemovalDialog(false);
+    setShowLibrarySignOut(false);
+  }, [driveNativeAvailable, profile?.accountId, profile?.email, setShowLibrarySignOut]);
 
-    if (!profile || !driveNativeAvailable) {
+  // Sign-out review can rebind the same account. Let the dialog finish before
+  // automatically checking Drive status for that binding.
+  useEffect(() => {
+    let cancelled = false;
+    if (showLibrarySignOut || signOutOpenRef.current) return;
+    if (!profile || !driveNativeAvailable || !admissionOpen()) {
       setDrivePhase('idle');
       return () => {
         cancelled = true;
@@ -99,29 +121,40 @@ export function AccountSettingsContent() {
     }
 
     setDrivePhase('checking');
-    void checkGoogleDriveAppDataAuthorization(profile.email)
+    void waitForCloudAccountOperation()
+      .then(() => cancelled || signOutOpenRef.current || !admissionOpen() ? null : runCloudAccountOperation(profile.accountId, async (isCurrent) => {
+        if (cancelled || signOutOpenRef.current || !admissionOpen() || !isCurrent()) return null;
+        const result = await checkGoogleDriveAppDataAuthorization(profile.email);
+        return !cancelled && admissionOpen() && isCurrent() ? result : null;
+      }, 'drive-status'))
       .then((result) => {
-        if (cancelled) return;
+        if (cancelled || !result || !admissionOpen()) return;
         setDrivePhase(result.authorized ? 'ready' : 'idle');
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || !admissionOpen()) return;
         setDrivePhase('idle');
       });
 
     return () => {
       cancelled = true;
     };
-  }, [driveNativeAvailable, profile?.accountId, profile?.email]);
+  }, [driveNativeAvailable, profile?.accountId, profile?.email, waitForCloudAccountOperation, runCloudAccountOperation, libraryProfile.isAdmissionOpen, showLibrarySignOut]);
 
   const authorizeDrive = async () => {
-    if (!profile || !driveNativeAvailable || drivePhase === 'checking' || drivePhase === 'authorizing') return;
+    if (!admissionOpen() || !profile || !driveNativeAvailable || drivePhase === 'checking' || drivePhase === 'authorizing') return;
     setDriveFeedback('none');
+    setPlaybackSaveFailed(false);
     setDrivePhase('authorizing');
     try {
-      await authorizeGoogleDriveAppData(profile.email);
-      setDrivePhase('ready');
+      await runCloudAccountOperation(profile.accountId, async (isCurrent) => {
+        if (!admissionOpen() || !isCurrent()) throw Error('ORION_ACCOUNT_CHANGED');
+        await authorizeGoogleDriveAppData(profile.email);
+        if (!admissionOpen() || !isCurrent()) throw Error('ORION_ACCOUNT_CHANGED');
+      });
+      if (admissionOpen()) setDrivePhase('ready');
     } catch (error) {
+      if (!admissionOpen()) return;
       const code = typeof error === 'object' && error && 'code' in error
         ? String((error as { code?: unknown }).code || '')
         : '';
@@ -129,18 +162,41 @@ export function AccountSettingsContent() {
     }
   };
 
-  const revokeDrive = async () => {
-    if (!profile || !driveNativeAvailable || drivePhase !== 'ready') return;
-    setShowDriveRemovalDialog(false);
+  const revokeDrive = async (prepare: () => LibrarySignOutPreparation, report?: ReportLibraryOperation): Promise<LibraryCloudDisconnectionResult> => {
+    if (!admissionOpen() || !profile || !driveNativeAvailable || drivePhase !== 'ready') {
+      return { kind: 'failed', message: 'Orion Cloud is not ready to disconnect. Please try again.' };
+    }
     setDriveFeedback('none');
-    setDrivePhase('revoking');
+    setPlaybackSaveFailed(false);
     try {
-      await revokeGoogleDriveAppData(profile.email);
-      setDrivePhase('idle');
-      setDriveFeedback('removed');
+      return await runCloudAccountOperation(profile.accountId, async (isCurrent) => {
+        const playback = libraryProfile.createCloudDisconnectionPlayback();
+        if (!playback) return { kind: 'failed', message: 'Orion could not verify safe playback recovery. Restart Orion before trying again. Do not clear app data.' } as const;
+        const result = await executeLibraryCloudDisconnectionV1({
+          playback,
+          profileId: profile.accountId,
+          isCurrent: () => admissionOpen() && isCurrent(),
+          prepare, report,
+          revoke: async () => {
+            if (!admissionOpen() || !isCurrent()) throw Error('ORION_ACCOUNT_CHANGED');
+            setDrivePhase('revoking');
+            try { await revokeGoogleDriveAppData(profile.email); }
+            catch (error) {
+              setDrivePhase('ready');
+              setDriveFeedback('revoke-error');
+              throw error;
+            }
+          },
+        });
+        if (result.kind === 'disconnected') {
+          setDrivePhase('idle');
+          setPlaybackSaveFailed(result.playbackSaveFailed === true);
+          setDriveFeedback(result.saved ? (result.lateChanges ? 'removed-saved-late' : 'removed-saved') : 'removed');
+        }
+        return result;
+      });
     } catch {
-      setDrivePhase('ready');
-      setDriveFeedback('revoke-error');
+      return { kind: 'failed', message: 'The Google account changed or is busy. Please try again.' };
     }
   };
 
@@ -211,7 +267,7 @@ export function AccountSettingsContent() {
                 style={[
                   styles.inlineFeedback,
                   {
-                    color: drivePhase === 'error' || driveFeedback === 'revoke-error'
+                    color: drivePhase === 'error' || driveFeedback === 'revoke-error' || playbackSaveFailed
                       ? theme.warning
                       : theme.textMuted,
                   },
@@ -219,11 +275,16 @@ export function AccountSettingsContent() {
               >
                 {driveFeedback === 'removed'
                   ? 'Orion Cloud was disconnected. Your local library was not changed.'
+                  : driveFeedback === 'removed-saved-late'
+                    ? 'Orion Cloud is disconnected. Your selected collections are saved on this device. Later activity stays with your account.'
+                    : driveFeedback === 'removed-saved'
+                      ? 'Orion Cloud was disconnected. Your selected collections were saved to your independent local library. Google remains connected.'
                   : driveFeedback === 'revoke-error'
                     ? 'Orion Cloud could not be disconnected. Orion still considers the cloud connection active.'
                     : drivePhase === 'cancelled'
                       ? 'Orion Cloud was not connected. Nothing changed.'
                       : 'Orion Cloud could not be connected. Nothing was uploaded.'}
+                {playbackSaveFailed ? ' Some recent playback activity could not be saved.' : ''}
               </Text>
             )}
 
@@ -264,6 +325,7 @@ export function AccountSettingsContent() {
           {drivePhase === 'ready' && (
             <>
               <GoogleDriveStorageUsage accountEmail={profile.email} />
+              <LibraryReconciliationEntry accountEmail={profile.email} profileId={profile.accountId} />
               <MyListEnrollmentPreflight
                 accountEmail={profile.email}
                 profileId={profile.accountId}
@@ -289,7 +351,7 @@ export function AccountSettingsContent() {
                 accessibilityHint="Stops Orion Cloud sync while keeping local Orion data on this device"
                 accessibilityState={{ disabled: disconnectDisabled }}
                 disabled={disconnectDisabled}
-                onPress={() => setShowDriveRemovalDialog(true)}
+                onPress={() => { if (admissionOpen()) setShowDriveRemovalDialog(true); }}
                 onFocus={adaptive && !disconnectDisabled ? () => setDisconnectFocused(true) : undefined}
                 onBlur={adaptive ? () => setDisconnectFocused(false) : undefined}
                 style={({ pressed }) => [
@@ -309,7 +371,7 @@ export function AccountSettingsContent() {
                   <Text style={[styles.managementTitle, { color: theme.danger }]}>
                     {drivePhase === 'revoking' ? 'Disconnecting Orion Cloud...' : 'Disconnect Orion Cloud'}
                   </Text>
-                  <Text style={[styles.managementDescription, { color: theme.textMuted }]}>Keep your library on this device.</Text>
+                  <Text style={[styles.managementDescription, { color: theme.textMuted }]}>Keep Google and your account library on this device.</Text>
                 </View>
                 {drivePhase === 'revoking' ? (
                   <ActivityIndicator color={theme.danger} />
@@ -323,8 +385,8 @@ export function AccountSettingsContent() {
               accessibilityRole="button"
               accessibilityLabel="Disconnect Google from Orion"
               accessibilityHint="Disconnects this Google identity while keeping local Orion data on this device"
-              disabled={busy}
-              onPress={() => void signOut()}
+              disabled={disconnectDisabled}
+              onPress={() => { if (admissionOpen()) setShowLibrarySignOut(true); }}
               style={({ pressed }) => [
                 styles.managementRow,
                 driveReady && styles.managementDivider,
@@ -341,7 +403,7 @@ export function AccountSettingsContent() {
                 <Text style={[styles.managementTitle, { color: theme.text }]}>
                   {state.phase === 'signing-out' ? 'Disconnecting...' : 'Disconnect Google'}
                 </Text>
-                <Text style={[styles.managementDescription, { color: theme.textMuted }]}>Keep Orion usable with your local profile.</Text>
+                <Text style={[styles.managementDescription, { color: theme.textMuted }]}>Switch to your independent Local Profile.</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
             </Pressable>
@@ -372,7 +434,7 @@ export function AccountSettingsContent() {
             accessibilityHint={googleConfigured ? 'Opens the Android Google account chooser' : 'Google sign-in is not available right now'}
             accessibilityState={{ disabled: busy || !googleConfigured }}
             disabled={busy || !googleConfigured}
-            onPress={() => void signIn()}
+            onPress={() => { if (libraryProfile.profileId === null && libraryProfile.isAdmissionOpen()) void signIn(); }}
             style={({ pressed }) => [
               styles.googleButton,
               { backgroundColor: theme.text, borderColor: theme.text, opacity: busy || !googleConfigured ? 0.5 : 1 },
@@ -393,10 +455,12 @@ export function AccountSettingsContent() {
             <Text style={[styles.setupText, { color: theme.textMuted }]}>Google sign-in is unavailable on this device.</Text>
           )}
           {nativeGoogleAvailable && !googleConfigured && (
-            <Text style={[styles.setupText, { color: theme.textMuted }]}>This Orion build is missing its Google sign-in configuration.</Text>
+            <Text style={[styles.setupText, { color: theme.textMuted }]}>Google sign-in is unavailable right now.</Text>
           )}
         </>
       )}
+
+      {(!profile || drivePhase !== 'ready') && <LocalLibrarySettingsRows />}
 
       {!!state.feedback && (
         <View accessibilityRole="alert" style={[styles.feedback, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
@@ -418,25 +482,10 @@ export function AccountSettingsContent() {
         </View>
       )}
 
-      <OrionDialog
-        visible={showDriveRemovalDialog}
-        title="Disconnect Orion Cloud?"
-        message="Orion will stop using Orion Cloud for this account. Your local library will stay on this device."
-        icon="cloud-offline-outline"
-        onDismiss={() => setShowDriveRemovalDialog(false)}
-        actions={[
-          {
-            label: 'Cancel',
-            role: 'cancel',
-            onPress: () => setShowDriveRemovalDialog(false),
-          },
-          {
-            label: 'Disconnect',
-            role: 'destructive',
-            onPress: () => void revokeDrive(),
-          },
-        ]}
-      />
+      {showLibrarySignOut && profile && <LibrarySignOutDialog key={profile.accountId} profileId={profile.accountId} onDismiss={() => setShowLibrarySignOut(false)} />}
+      {showDriveRemovalDialog && profile && <LibrarySignOutDialog
+        key={`cloud-${profile.accountId}`} profileId={profile.accountId} disconnectCloud={revokeDrive}
+        onDismiss={() => setShowDriveRemovalDialog(false)} />}
     </View>
   );
 }
@@ -451,9 +500,9 @@ const styles = StyleSheet.create({
   profileName: { fontSize: fontSizes.sm, fontWeight: '900', flexShrink: 1 },
   profileEmail: { marginTop: 2, fontSize: 11, lineHeight: 15, flexShrink: 1 },
   profileMeta: { marginTop: 1, fontSize: 10, lineHeight: 14, fontWeight: '700', flexShrink: 1 },
-  topDivider: { borderTopWidth: 1, paddingTop: spacing[4] },
+  topDivider: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing[3] },
   settingBlock: { gap: spacing[3] },
-  settingHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[3] },
+  settingHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
   settingIcon: { width: 40, height: 40, borderRadius: radii.lg, alignItems: 'center', justifyContent: 'center' },
   settingCopy: { flex: 1, minWidth: 0 },
   settingTitle: { fontSize: fontSizes.md, fontWeight: '800' },

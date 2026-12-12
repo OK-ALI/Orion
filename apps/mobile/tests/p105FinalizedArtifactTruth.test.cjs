@@ -64,7 +64,7 @@ test('framework finalized player reports native launch/playback failure with ret
   assert.match(screen, /<OrionFinalizedPlayerActivitySurface/);
   assert.match(screen, /<OrionOfflinePlayerSurface/);
   assert.match(player, /setError\(message\)/);
-  assert.match(player, /onRetry=\{error \? \(\) => setLaunchAttempt/);
+  assert.match(player, /onRetry=\{error && !authorizeAutomaticLaunch \? \(\) => setLaunchAttempt/);
   assert.match(player, /onBack=\{error \? onExit : undefined\}/);
   assert.match(player, /onExit\(\)/);
   assert.match(player, /result\.message/);

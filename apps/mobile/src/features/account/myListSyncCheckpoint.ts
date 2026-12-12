@@ -57,6 +57,6 @@ export function saveMyListSyncCheckpointV1(
   return normalized;
 }
 
-export function clearMyListSyncCheckpointV1(profileId: string): void {
-  mmkvStorageAdapter.remove(keyFor(profileId));
+export function clearMyListSyncCheckpointV1(profileId: string, storage = mmkvStorageAdapter): void {
+  storage.remove(keyFor(profileId));
 }

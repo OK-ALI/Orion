@@ -63,10 +63,10 @@ export function saveWatchedSyncCheckpointV1(
   return normalized;
 }
 
-export function clearWatchedSyncCheckpointV1(profileId: string): void {
+export function clearWatchedSyncCheckpointV1(profileId: string, storage = mmkvStorageAdapter): void {
   const normalized = profileId.trim();
   if (!normalized) return;
-  mmkvStorageAdapter.remove(keyFor(normalized));
+  storage.remove(keyFor(normalized));
 }
 
 export function canCarryWatchedSyncCheckpointToScopedLibraryV1(

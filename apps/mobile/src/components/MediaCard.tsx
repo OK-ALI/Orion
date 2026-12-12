@@ -27,9 +27,12 @@ interface MediaCardProps {
   watched?: boolean;
   disabled?: boolean;
   contextLabel?: string;
+  trailingMetadataSpace?: boolean;
+  selectionMode?: boolean;
+  selectedForShare?: boolean;
 }
 
-export function MediaCard({ item, onPress, width = 140, height = 210, style, watched, disabled = false, contextLabel }: MediaCardProps) {
+export function MediaCard({ item, onPress, width = 140, height = 210, style, watched, disabled = false, contextLabel, trailingMetadataSpace = false, selectionMode = false, selectedForShare = false }: MediaCardProps) {
   const { isSaved, toggleSave, isItemFullyWatched } = useLibraryVisual();
   const { theme, effectiveAppearanceThemeId, advancedAppearanceChoices } = useOrionTheme();
   const adaptive = usesContrastSafePresentation(theme.id, effectiveAppearanceThemeId,
@@ -74,25 +77,25 @@ export function MediaCard({ item, onPress, width = 140, height = 210, style, wat
       accessible
       accessibilityRole="button"
       accessibilityLabel={accessibilitySummary}
-      accessibilityHint={disabled ? `${contextLabel || 'This item'} is already open.` : `Opens details. Long press to ${itemSaved ? 'remove from' : 'add to'} My List.`}
-      accessibilityState={{ disabled }}
+      accessibilityHint={selectionMode ? 'Select or deselect for sharing.' : disabled ? `${contextLabel || 'This item'} is already open.` : `Opens details. Long press to ${itemSaved ? 'remove from' : 'add to'} My List.`}
+      accessibilityState={{ disabled, ...(selectionMode?{selected:selectedForShare}:{}) }}
       disabled={disabled}
-      accessibilityActions={[
+      accessibilityActions={selectionMode?[]:[
         { name: 'longpress', label: itemSaved ? 'Remove from My List' : 'Add to My List' },
       ]}
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === 'longpress') toggleSave(item);
+        if (!selectionMode && event.nativeEvent.actionName === 'longpress') toggleSave(item);
       }}
       onPress={onPress}
       onFocus={arctic && !disabled ? () => setFocused(true) : undefined}
       onBlur={arctic ? () => setFocused(false) : undefined}
-      onLongPress={disabled ? undefined : () => toggleSave(item)}
+      onLongPress={disabled || selectionMode ? undefined : () => toggleSave(item)}
       delayLongPress={300}
     >
       {({ pressed }) => (
         <>
           <View style={[styles.imageContainer, { backgroundColor: theme.surface, borderColor: theme.border },
-            arctic && !!poster && styles.arcticPosterBorder]}>
+            arctic && !!poster && styles.arcticPosterBorder, selectionMode && selectedForShare && {borderColor:theme.accent,borderWidth:2}]}>
             {poster ? (
               <Image accessible={false} source={{ uri: poster }} style={styles.image} />
             ) : (
@@ -160,7 +163,7 @@ export function MediaCard({ item, onPress, width = 140, height = 210, style, wat
             )}
             
             {/* Play Button Overlay (shown on press for mobile) */}
-            {pressed && (
+            {pressed && !selectionMode && (
               <View pointerEvents="none" style={[styles.playOverlay, { backgroundColor: theme.mediaScrim }]}>
                 <View style={[styles.playButtonGlow, { backgroundColor: theme.accent, shadowColor: theme.accent }]} />
                 <View style={[styles.playButton, { backgroundColor: theme.accent }]}>
@@ -185,11 +188,11 @@ export function MediaCard({ item, onPress, width = 140, height = 210, style, wat
               </View>
             )}
           </View>
-          <View pointerEvents="none" style={styles.info}>
+          <View pointerEvents="none" style={[styles.info,trailingMetadataSpace && { minHeight: 60 }]}>
             <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
               {title}
             </Text>
-            <Text style={[styles.year, { color: theme.textSecondary }]}>{year || 'Unknown'}</Text>
+            <Text numberOfLines={trailingMetadataSpace?1:undefined} style={[styles.year, { color: theme.textSecondary }, trailingMetadataSpace && { marginTop: 12, maxWidth: Math.max(0,width-48) }]}>{year || 'Unknown'}</Text>
           </View>
         </>
       )}

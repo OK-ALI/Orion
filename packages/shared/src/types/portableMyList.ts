@@ -15,6 +15,8 @@ export interface PortableMyListItemV1 {
   backdropPath: string | null;
   year: string | null;
   order: number;
+  /** Optional origin marker. Older records remain byte-compatible when absent. */
+  shared?: true;
 }
 
 export interface PortableMyListPreviewV1 {
@@ -92,6 +94,7 @@ export function normalizePortableMyListItemV1(
   if (value.posterPath != null && posterPath == null) return null;
   if (value.backdropPath != null && backdropPath == null) return null;
   if (value.year != null && year == null) return null;
+  if (value.shared !== undefined && value.shared !== true) return null;
 
   return {
     schemaVersion: PORTABLE_MY_LIST_ITEM_SCHEMA_VERSION,
@@ -102,6 +105,7 @@ export function normalizePortableMyListItemV1(
     backdropPath,
     year,
     order,
+    ...(value.shared === true ? { shared: true as const } : {}),
   };
 }
 
@@ -179,6 +183,7 @@ export function buildPortableMyListPreviewV1(
       backdropPath,
       year: yearForLocalItem(raw),
       order,
+      ...(raw.sharedFromOrion === true ? { shared: true as const } : {}),
     };
   });
 
@@ -270,7 +275,8 @@ function portableMyListItemEquals(
     && left.posterPath === right.posterPath
     && left.backdropPath === right.backdropPath
     && left.year === right.year
-    && left.order === right.order;
+    && left.order === right.order
+    && left.shared === right.shared;
 }
 
 /**

@@ -274,10 +274,32 @@ test('P10.2 physical diagnostic is bounded and excludes request secrets', () => 
   const broker = readMobile('plugins', 'orion-cinema-webview-native', 'OrionDownloadRequestContextBroker.kt');
 
   assert.match(broker, /DIAGNOSTIC_TAG = "OrionP102Candidate"/);
-  const start = broker.indexOf('Log.i(');
-  const end = broker.indexOf('reactContext.runOnUiQueueThread', start);
-  assert.ok(start >= 0 && end > start);
-  const diagnostic = broker.slice(start, end);
+  const sinks = broker.split('\n').map(line => line.trim()).filter(line => line.includes('Log.i('));
+  assert.equal(sinks.length, 3, 'review newly introduced logging sinks');
+  const formatter = broker.match(/Log\.i\(\s*DIAGNOSTIC_TAG,\s*buildString \{\r?\n([^]*?)\r?\n\s*\},\s*\)/);
+  assert.ok(formatter, 'preflight record must be passed directly to the diagnostic sink');
+  const diagnostic = formatter[1];
+  assert.deepEqual(diagnostic.trim().split('\n').map(line => line.trim()), [
+    'append("source=").append(context.sourceId.take(40))',
+    'append(" provider=").append(context.providerClass?.take(40) ?: "unknown")',
+    'append(" observed=").append(context.observedManifestKind)',
+    'append(" resolved=").append(resolvedKind)',
+    'append(" state=").append(state)',
+    'append(" reachability=").append(reachability)',
+    'append(" protection=").append(protection)',
+    'append(" expiry=").append(context.expiry)',
+    'append(" descendants=").append(min(descendants.size, MAX_PREFLIGHT_DESCENDANTS))',
+    'append(" contextReady=").append(ready)',
+    'append(" storage=").append(if (requiredBytes == null) "unknown" else "known")',
+    'append(" reason=").append(reasonCode?.take(48) ?: "none")',
+  ]);
+  assert.ok(sinks.includes('Log.i(DIAGNOSTIC_TAG, "stage=hls-candidate-bound jobId=$cleanJobId candidateId=${context.candidateId} source=${context.sourceId}")'));
+  assert.match(broker, /candidateId = "mob-\$\{fingerprint\.take\(24\)\}"/);
+  // Kotlin Regex.matches checks the entire input; explicit anchors are optional.
+  // Require the narrow job-ID check to guard this exact logging statement.
+  assert.match(broker, /if \(context\.boundJobId == null && context\.resolvedKind == "hls" &&\s*cleanJobId\.matches\(Regex\("mobdl-\[a-z0-9\]\+-\[a-z0-9\]\+"\)\)\s*\) \{\s*Log\.i\(DIAGNOSTIC_TAG, "stage=hls-candidate-bound jobId=\$cleanJobId candidateId=\$\{context\.candidateId\} source=\$\{context\.sourceId\}"\)\s*\}/);
+  assert.ok(sinks.includes('if (shouldLog) Log.i("OrionP102Trace", message.take(220))'));
+  assert.doesNotMatch(sinks.join('\n'), /rawUrl|requestHeaders|cookieHeader|requestContextId|authorization|signedUrl/i);
 
   assert.match(diagnostic, /append\("source="/);
   assert.match(diagnostic, /resolved=/);

@@ -65,7 +65,7 @@ test('P10.6-A2 carries active Orion theme presentation tokens across the asset-I
   assert.match(activity, /EXTRA_REDUCED_MOTION/);
   assert.match(activity, /setTextColor\(contentTextColor\)/);
   assert.match(activity, /if \(option\.selected\) panelSelectionColor\(\)/);
-  assert.match(activity, /val tint = mixColor\(panelFillColor, accentColor, 0\.2f\)/);
+  assert.match(activity, /val tint = mixColor\(panelFillColor, accentColor, 0\.12f\)/);
   assert.match(activity, /if \(contrast\(contentTextColor, tint\) >= 4\.5\) tint else panelFillColor/);
   assert.match(activity, /cinematicChromeScrim\(top = true\)/);
   assert.match(activity, /cinematicChromeScrim\(top = false\)/);

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { fontSizes, radii, spacing } from '@orion/shared/tokens';
+import { fontSizes, spacing } from '@orion/shared/tokens';
+import { useOrionLibraryProfile } from '../account/LibraryProfileContext';
+import { useOrionAccount } from '../../context/AccountContext';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { useResponsiveLayout } from '../../services/responsive';
 import {
@@ -12,7 +14,7 @@ import {
 
 type StorageState =
   | { phase: 'loading' }
-  | { phase: 'ready'; quota: GoogleDriveStorageQuota }
+  | { phase: 'ready'; quota: GoogleDriveStorageQuota; admission: () => boolean }
   | { phase: 'error'; message: string };
 
 function formatStorageBytes(bytes: number): string {
@@ -29,21 +31,28 @@ function formatStorageBytes(bytes: number): string {
 
 export function GoogleDriveStorageUsage({ accountEmail }: { accountEmail: string }) {
   const { theme } = useOrionTheme();
+  const libraryProfile = useOrionLibraryProfile();
+  const { state: accountState } = useOrionAccount();
+  const account = accountState.profile;
+  const { isAdmissionOpen, profileId } = libraryProfile;
   const { layout, fontScale } = useResponsiveLayout();
   const compact = layout === 'compact-phone' || fontScale > 1.15;
   const requestId = useRef(0);
+  const [showInfo, setShowInfo] = useState(false);
   const [state, setState] = useState<StorageState>({ phase: 'loading' });
 
   const refresh = useCallback(async () => {
+    const canProceed = () => account?.email === accountEmail && account.accountId === profileId && isAdmissionOpen();
+    if (!canProceed()) return;
     const currentRequest = requestId.current + 1;
     requestId.current = currentRequest;
     setState({ phase: 'loading' });
     try {
       const quota = await getGoogleDriveStorageQuota(accountEmail);
-      if (requestId.current !== currentRequest) return;
-      setState({ phase: 'ready', quota });
+      if (requestId.current !== currentRequest || !canProceed()) return;
+      setState({ phase: 'ready', quota, admission: isAdmissionOpen });
     } catch (error) {
-      if (requestId.current !== currentRequest) return;
+      if (requestId.current !== currentRequest || !canProceed()) return;
       const code = getGoogleDriveCloudFailureCode(error);
       const message = code === 'GOOGLE_DRIVE_REAUTH_REQUIRED'
         ? 'Reconnect Orion Cloud to check Google storage. Your local library has not been changed.'
@@ -52,7 +61,7 @@ export function GoogleDriveStorageUsage({ accountEmail }: { accountEmail: string
           : 'Google storage details could not be loaded. Your local library and sync settings have not been changed.';
       setState({ phase: 'error', message });
     }
-  }, [accountEmail]);
+  }, [accountEmail, account?.email, account?.accountId, profileId, isAdmissionOpen]);
 
   useEffect(() => {
     void refresh();
@@ -62,7 +71,7 @@ export function GoogleDriveStorageUsage({ accountEmail }: { accountEmail: string
   }, [refresh]);
 
   const loading = state.phase === 'loading';
-  const quota = state.phase === 'ready' ? state.quota : null;
+  const quota = state.phase === 'ready' && state.admission === isAdmissionOpen && isAdmissionOpen() && account?.email === accountEmail && account.accountId === profileId ? state.quota : null;
   const hasLimit = quota?.limitBytes != null && quota.limitBytes > 0;
   const percent = quota && hasLimit
     ? Math.max(0, Math.min(100, (quota.usageBytes / quota.limitBytes!) * 100))
@@ -84,22 +93,25 @@ export function GoogleDriveStorageUsage({ accountEmail }: { accountEmail: string
             : null;
 
   return (
-    <View style={[styles.card, { backgroundColor: theme.elevated, borderColor: theme.border }]}>
+    <View style={[styles.panel, { borderTopColor: theme.border }]}>
       <View style={[styles.header, compact && styles.headerCompact]}>
         <View style={styles.copy}>
-          <Text style={[styles.title, { color: theme.text }]}>Google storage</Text>
-          <Text style={[styles.description, { color: theme.textSecondary }]}>Shared across Google services. Workspace accounts may use organization-wide storage.</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>Google Account Storage</Text>
         </View>
-        <Pressable
+        <View style={styles.tools}>
+          <Pressable accessibilityRole="button" accessibilityLabel="About Google account storage"
+            accessibilityState={{ expanded: showInfo }} onPress={() => setShowInfo(open => !open)}
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
+            <Ionicons name="information-circle-outline" size={20} color={theme.textSecondary} />
+          </Pressable>
+          <Pressable
           accessibilityRole="button"
           accessibilityLabel="Refresh Google storage details"
           accessibilityState={{ disabled: loading, busy: loading }}
           disabled={loading}
           onPress={() => void refresh()}
-          hitSlop={6}
           style={({ pressed }) => [
-            styles.refreshButton,
-            { borderColor: theme.border, backgroundColor: theme.surfaceHover },
+            styles.iconButton,
             pressed && !loading && styles.pressed,
             loading && styles.disabled,
           ]}
@@ -107,9 +119,12 @@ export function GoogleDriveStorageUsage({ accountEmail }: { accountEmail: string
           {loading
             ? <ActivityIndicator size="small" color={theme.textSecondary} />
             : <Ionicons name="refresh-outline" size={17} color={theme.textSecondary} />}
-          <Text style={[styles.refreshText, { color: theme.textSecondary }]}>{loading ? 'Loading' : 'Refresh'}</Text>
-        </Pressable>
+          </Pressable>
+        </View>
       </View>
+      {showInfo && <Text accessibilityLiveRegion="polite" style={[styles.supportingText, { color: theme.textSecondary }]}>
+        Storage is shared across Google services. Workspace accounts may use storage shared by their organization.
+      </Text>}
 
       {loading && (
         <View style={styles.loadingRow}>
@@ -162,23 +177,22 @@ export function GoogleDriveStorageUsage({ accountEmail }: { accountEmail: string
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1, borderRadius: radii.lg, padding: spacing[3], gap: spacing[2] },
+  panel: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: spacing[3], gap: spacing[2] },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[3] },
   headerCompact: { alignItems: 'flex-start', flexWrap: 'wrap' },
   copy: { flex: 1, minWidth: 0 },
   title: { fontSize: fontSizes.sm, fontWeight: '800' },
-  description: { marginTop: 3, fontSize: fontSizes.xs, lineHeight: 17 },
-  refreshButton: { minHeight: 44, minWidth: 44, borderWidth: 1, borderRadius: radii.md, paddingHorizontal: spacing[3], flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing[2] },
-  refreshText: { fontSize: fontSizes.xs, fontWeight: '700' },
+  tools: { flexDirection: 'row', alignItems: 'center' },
+  iconButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   loadingRow: { minHeight: 28, justifyContent: 'center' },
   supportingText: { fontSize: fontSizes.xs, lineHeight: 18 },
   errorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2] },
   flexText: { flex: 1, minWidth: 0 },
   usageRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing[2] },
   usageRowCompact: { flexDirection: 'column', alignItems: 'flex-start' },
-  usageValue: { fontSize: fontSizes.md, fontWeight: '800' },
+  usageValue: { fontSize: fontSizes.lg, fontWeight: '800' },
   usageLimit: { fontSize: fontSizes.xs, fontWeight: '600' },
-  progressTrack: { height: 8, borderRadius: 4, overflow: 'hidden', width: '100%' },
+  progressTrack: { height: 4, borderRadius: 2, overflow: 'hidden', width: '100%' },
   progressFill: { height: '100%', borderRadius: 4 },
   statusMessage: { fontSize: fontSizes.xs, lineHeight: 18 },
   pressed: { opacity: 0.72, transform: [{ scale: 0.985 }] },

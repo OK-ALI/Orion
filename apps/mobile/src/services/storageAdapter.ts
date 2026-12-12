@@ -39,7 +39,10 @@ if (Platform.OS !== 'web') {
       get(key: string) {
         const value = mmkv.getString(key);
         // V3 must recognize a stored empty record as corrupt and protect its bytes.
-        return key === 'mobileThemePreferencesV3' ? value ?? null : value || null;
+        const privateRecovery = key.startsWith('phase5.libraryReconciliation.v1:')
+          || key === 'phase5.libraryImport.v1:journal'
+          || key === 'p8.libraryProfile.v1:data:local:phase5.libraryContinuity.v1:journal';
+        return key === 'mobileThemePreferencesV3' || privateRecovery ? value ?? null : value || null;
       },
       set: (key: string, value: string) => mmkv.set(key, value),
       remove: (key: string) => mmkv.remove(key),

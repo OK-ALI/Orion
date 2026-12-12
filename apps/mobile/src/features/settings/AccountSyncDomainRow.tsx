@@ -5,7 +5,7 @@ import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { useResponsiveLayout } from '../../services/responsive';
 
-export type AccountSyncStatus = 'Set up' | 'Checking' | 'Syncing' | 'Synced' | 'Paused' | 'Offline' | 'Needs review';
+export type AccountSyncStatus = 'Set up' | 'Checking' | 'Syncing' | 'Synced' | 'Paused' | 'Offline' | 'Needs review' | 'Saved on this device' | 'Available offline';
 
 interface AccountSyncDomainRowProps {
   icon: React.ComponentProps<typeof Ionicons>['name'];
@@ -46,7 +46,7 @@ export function AccountSyncDomainRow({
   const warningStatus = status === 'Needs review';
   const statusBorder = warningStatus ? theme.warning : activeStatus ? theme.accent : theme.border;
   const statusText = warningStatus ? theme.warning : activeStatus ? theme.accent : theme.textMuted;
-  const statusBackground = activeStatus ? theme.accentSoft : theme.surfaceHover;
+  const statusBackground = theme.background;
 
   const controls = (
     <View style={[styles.controls, stackControls && styles.controlsStacked]}>
@@ -72,7 +72,7 @@ export function AccountSyncDomainRow({
   return (
     <View style={[styles.block, { borderTopColor: theme.border }]}>
       <View style={styles.row}>
-        <View style={[styles.icon, { backgroundColor: theme.accentSoft }]}>
+        <View style={styles.icon}>
           <Ionicons name={icon} size={20} color={theme.accent} />
         </View>
         <View style={styles.copy}>
@@ -114,19 +114,19 @@ export function AccountSyncDomainRow({
 }
 
 const styles = StyleSheet.create({
-  block: { borderTopWidth: 1, paddingTop: spacing[3], gap: spacing[2] },
+  block: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing[2], gap: spacing[2] },
   row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
-  icon: { width: 40, height: 40, borderRadius: radii.lg, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  icon: { width: 32, height: 40, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   copy: { flex: 1, minWidth: 0 },
   title: { fontSize: fontSizes.md, fontWeight: '800' },
   summary: { marginTop: 3, fontSize: fontSizes.xs, lineHeight: 17, fontWeight: '600' },
   controls: { minWidth: 76, alignItems: 'flex-end', justifyContent: 'center', gap: 5, flexShrink: 0 },
-  controlsStacked: { minWidth: 0, marginLeft: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[3] },
+  controlsStacked: { minWidth: 0, marginLeft: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing[3] },
   statusChip: { minHeight: 28, borderRadius: 14, borderWidth: 1, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   statusText: { fontSize: 10, fontWeight: '900' },
-  action: { minHeight: 44, alignSelf: 'flex-start', marginLeft: 52, borderWidth: 1, borderRadius: radii.lg, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing[2] },
+  action: { minHeight: 44, alignSelf: 'flex-start', marginLeft: 44, borderWidth: 1, borderRadius: radii.lg, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing[2] },
   actionText: { fontSize: fontSizes.xs, fontWeight: '800' },
-  details: { marginLeft: 52, gap: spacing[2] },
+  details: { marginLeft: 44, gap: spacing[2] },
   pressed: { opacity: 0.74, transform: [{ scale: 0.985 }] },
   disabled: { opacity: 0.6 },
 });

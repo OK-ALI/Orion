@@ -24,10 +24,15 @@ test('P10.3 source intent retains the selected method and auto-returns only on r
   assert.match(capture, /method: MobileDownloadTransferMethodV1/);
   assert.match(capture, /autoReturnIssued: boolean/);
   assert.match(capture, /markMobileDownloadSourceAutoReturnIssuedV1/);
-  assert.doesNotMatch(hook, /getMobileDownloadPreferencesV1|defaultDestination/);
-  assert.match(hook, /selectMobileDownloadCandidateForItemV1\(itemKey, intent\.method, snapshots, recovery\?\.destination \|\| 'orion-library', intent\.sourceId\)/);
+  assert.doesNotMatch(hook, /defaultDestination/);
+  assert.match(hook, /!recovery && intent\.purpose === 'new-download'\s*\? getMobileDownloadPreferencesV1\(\)\.preferredQuality\s*:\s*undefined/);
+  assert.match(hook, /const destination = recovery\?\.destination \|\| 'orion-library'/);
+  assert.match(hook, /selectMobileDownloadCandidateForItemV1\(itemKey, intent\.method, snapshots, destination, intent\.sourceId, quality\)/);
   assert.match(hook, /router\.back\(\)/);
-  assert.doesNotMatch(hook, /setTimeout|setInterval|sleep/);
+  assert.doesNotMatch(hook, /setInterval|sleep/);
+  assert.match(hook, /getHlsDownloadCandidateWaitMsV1\(itemKey, pending, quality, snapshots\)/);
+  assert.match(hook, /expiresAt === intent\.expiresAt[\s\S]*?consider\(getMobileDownloadCandidateSnapshotsV1\(\)\)/);
+  assert.match(hook, /if \(!ready \|\| !markMobileDownloadSourceAutoReturnIssuedV1\(itemKey\)\) return/);
   assert.match(detail, /requestMobileDownloadSourceResolutionV1\(target\.itemKey, method, sourceId\)/);
 });
 

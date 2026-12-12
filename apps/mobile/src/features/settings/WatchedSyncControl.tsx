@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   executePortableWatchedOneShotSyncV1,
@@ -8,10 +8,12 @@ import {
 } from '@orion/shared/api';
 import { PORTABLE_PROFILE_PRIMARY_KEY } from '@orion/shared/types';
 import { useLibrary } from '../../context/LibraryContext';
+import { useOrionLibraryProfile } from '../account/LibraryProfileContext';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { OrionDialog } from '../../components/OrionDialog';
 import { GoogleDriveCloudProfileStore } from '../account/googleDriveCloudProfileStore';
+import { runPortableProfileCloudTransaction, isPortableProfileTransitionReservedError } from '../account/portableProfileCloudTransactionCoordinator';
 import { useOrionSyncPolicy } from '../account/SyncPolicyContext';
 import { useWatchedSteadyStateSync } from '../account/WatchedSteadyStateSync';
 import {
@@ -52,15 +54,17 @@ function readyCopy(result: ReadyInspection): string {
 
 function reviewMessage(reason: string, conflictKeys: string[]): string {
   if (reason === 'tombstone-conflict') return `${itemLabel(conflictKeys.length)} were previously removed in Orion Cloud. Orion will not restore them automatically.`;
-  if (reason === 'both-changed') return 'Watched changed on this device and in Orion Cloud since the last sync. Orion stopped instead of choosing a winner.';
-  if (reason === 'profile-missing-after-checkpoint') return 'Previously synced Watched data is missing from Orion Cloud. Orion will not recreate it automatically.';
+  if (reason === 'both-changed') return 'Both Watched lists changed. Neither was overwritten.';
+  if (reason === 'profile-missing-after-checkpoint') return 'Your synced Watched list is missing from Cloud. It won’t be recreated automatically.';
   if (reason.includes('identity')) return 'Watched in Orion Cloud does not match this signed-in Google account.';
   if (reason.includes('invalid')) return 'Watched contains data this Orion version cannot sync safely.';
-  return 'Watched no longer matches the last synced copies. Orion stopped without overwriting either side.';
+  return 'Watched lists differ. Neither copy was overwritten.';
 }
 
 export function WatchedSyncControl({ accountEmail, profileId }: WatchedSyncControlProps) {
   const { theme } = useOrionTheme();
+  const libraryProfile = useOrionLibraryProfile();
+  const admissionOpen = () => libraryProfile.profileId === profileId && libraryProfile.isAdmissionOpen();
   const { watched, replaceWatchedFromSync } = useLibrary();
   const syncPolicy = useOrionSyncPolicy();
   const steady = useWatchedSteadyStateSync();
@@ -72,6 +76,18 @@ export function WatchedSyncControl({ accountEmail, profileId }: WatchedSyncContr
   const [state, setState] = useState<UiState>({ phase: 'idle' });
   const [reviewResolution, setReviewResolution] = useState<'device' | 'cloud' | null>(null);
   const busyRef = useRef(false);
+  const activeRef = useRef(true);
+  const epochRef = useRef(0);
+  useLayoutEffect(() => {
+    activeRef.current = true;
+    epochRef.current += 1;
+    setState({ phase: 'idle' });
+    setReviewResolution(null);
+    return () => {
+      activeRef.current = false;
+      epochRef.current += 1;
+    };
+  }, [accountEmail, profileId, libraryProfile.isAdmissionOpen]);
   const locallyEnrolled = !!loadWatchedSyncCheckpointV1(profileId);
   const steadyActive = locallyEnrolled || steady.hasCheckpoint;
 
@@ -83,28 +99,55 @@ export function WatchedSyncControl({ accountEmail, profileId }: WatchedSyncContr
   };
 
   const checkEnrollment = async () => {
+    if (!admissionOpen()) return;
     if (busyRef.current || steadyActive) return;
     busyRef.current = true;
     setState({ phase: 'checking' });
+    const operationEpoch = epochRef.current;
+    const canProceed = () => activeRef.current && epochRef.current === operationEpoch && admissionOpen();
     try {
-      const store = new GoogleDriveCloudProfileStore(accountEmail);
-      const result = await inspectPortableWatchedOneShotSyncV1({
-        store,
-        profileKey: PORTABLE_PROFILE_PRIMARY_KEY,
-        profileId,
-        localPreview: readLocalPreview(),
-        checkpoint: null,
+      await runPortableProfileCloudTransaction(profileId, async () => {
+        if (!canProceed()) return;
+        if (loadWatchedSyncCheckpointV1(profileId)) {
+          setState({ phase: 'idle' });
+          steady.refresh();
+          return;
+        }
+        const nativeStore = new GoogleDriveCloudProfileStore(accountEmail);
+        const store = {
+          read: (key: string) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.read(key);
+          },
+          write: (key: string, request: Parameters<typeof nativeStore.write>[1]) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.write(key, request);
+          },
+        };
+        const result = await inspectPortableWatchedOneShotSyncV1({
+          store,
+          profileKey: PORTABLE_PROFILE_PRIMARY_KEY,
+          profileId,
+          localPreview: readLocalPreview(),
+          checkpoint: null,
+        });
+        if (!canProceed()) return;
+        if (result.state === 'aligned') {
+          saveWatchedSyncCheckpointV1(result.checkpoint);
+          setState({ phase: 'synced', count: result.localCount, action: 'aligned' });
+          steady.refresh();
+        } else if (result.state === 'ready') {
+          setState({ phase: 'ready', inspection: result });
+        } else {
+          setState({ phase: 'needs-review', message: reviewMessage(result.reason, result.conflictKeys) });
+        }
       });
-      if (result.state === 'aligned') {
-        saveWatchedSyncCheckpointV1(result.checkpoint);
-        setState({ phase: 'synced', count: result.localCount, action: 'aligned' });
-        steady.refresh();
-      } else if (result.state === 'ready') {
-        setState({ phase: 'ready', inspection: result });
-      } else {
-        setState({ phase: 'needs-review', message: reviewMessage(result.reason, result.conflictKeys) });
+    } catch (error) {
+      if (!canProceed()) return;
+      if (isPortableProfileTransitionReservedError(error)) {
+        setState(state);
+        return;
       }
-    } catch {
       setState({ phase: 'error', message: 'Orion could not check Watched sync right now. Nothing was uploaded or changed.' });
     } finally {
       busyRef.current = false;
@@ -112,37 +155,68 @@ export function WatchedSyncControl({ accountEmail, profileId }: WatchedSyncContr
   };
 
   const confirmEnrollment = async () => {
+    if (!admissionOpen()) return;
     if (busyRef.current || state.phase !== 'ready' || steadyActive) return;
     const expected = state.inspection;
     busyRef.current = true;
     setState({ phase: 'syncing' });
+    const operationEpoch = epochRef.current;
+    const canProceed = () => activeRef.current && epochRef.current === operationEpoch && admissionOpen();
     try {
-      const store = new GoogleDriveCloudProfileStore(accountEmail);
-      const result = await executePortableWatchedOneShotSyncV1({
-        store,
-        profileKey: PORTABLE_PROFILE_PRIMARY_KEY,
-        profileId,
-        updatedBy: profileId,
-        expectedConfirmationKey: expected.confirmationKey,
-        checkpoint: null,
-        readLocalPreview,
-        applyLocalPreview,
+      await runPortableProfileCloudTransaction(profileId, async () => {
+        if (!canProceed()) return;
+        if (loadWatchedSyncCheckpointV1(profileId)) {
+          setState({ phase: 'idle' });
+          steady.refresh();
+          return;
+        }
+        const nativeStore = new GoogleDriveCloudProfileStore(accountEmail);
+        const store = {
+          read: (key: string) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.read(key);
+          },
+          write: (key: string, request: Parameters<typeof nativeStore.write>[1]) => {
+            if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            return nativeStore.write(key, request);
+          },
+        };
+        const result = await executePortableWatchedOneShotSyncV1({
+          store,
+          profileKey: PORTABLE_PROFILE_PRIMARY_KEY,
+          profileId,
+          updatedBy: profileId,
+          expectedConfirmationKey: expected.confirmationKey,
+          checkpoint: null,
+          readLocalPreview,
+          applyLocalPreview: (next) => {
+            if (!canProceed()) throw new Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            applyLocalPreview(next);
+          },
+          shouldProceed: canProceed,
+        });
+        if (!canProceed()) return;
+        if (result.state === 'verified') {
+          saveWatchedSyncCheckpointV1(result.checkpoint);
+          setState({ phase: 'synced', count: result.count, action: result.action });
+          steady.refresh();
+        } else {
+          const message = result.reason === 'cloud-conflict' || result.reason === 'cloud-changed-before-pull'
+            ? 'Orion Cloud changed while Watched was syncing. Orion did not overwrite it. Check again.'
+            : result.reason === 'local-changed-during-sync'
+              ? `Watched changed on this device while sync was running.${result.cloudWasWritten ? ' The earlier Orion Cloud update was preserved, but Orion did not finish the sync.' : ''} Check again.`
+              : result.reason === 'cloud-verification-failed'
+                ? 'Orion Cloud was updated, but Orion could not safely verify the new copy. Local Watched was left untouched.'
+                : 'Watched changed after the readiness check. Orion stopped before using the stale plan. Check again.';
+          setState({ phase: 'needs-review', message });
+        }
       });
-      if (result.state === 'verified') {
-        saveWatchedSyncCheckpointV1(result.checkpoint);
-        setState({ phase: 'synced', count: result.count, action: result.action });
-        steady.refresh();
-      } else {
-        const message = result.reason === 'cloud-conflict' || result.reason === 'cloud-changed-before-pull'
-          ? 'Orion Cloud changed while Watched was syncing. Orion did not overwrite it. Check again.'
-          : result.reason === 'local-changed-during-sync'
-            ? `Watched changed on this device while sync was running.${result.cloudWasWritten ? ' The earlier Orion Cloud update was preserved, but Orion did not finish the sync.' : ''} Check again.`
-            : result.reason === 'cloud-verification-failed'
-              ? 'Orion Cloud was updated, but Orion could not safely verify the new copy. Local Watched was left untouched.'
-              : 'Watched changed after the readiness check. Orion stopped before using the stale plan. Check again.';
-        setState({ phase: 'needs-review', message });
+    } catch (error) {
+      if (!canProceed()) return;
+      if (isPortableProfileTransitionReservedError(error)) {
+        setState(state);
+        return;
       }
-    } catch {
       setState({ phase: 'error', message: 'Watched could not finish syncing safely. Orion left the operation incomplete instead of guessing.' });
     } finally {
       busyRef.current = false;
@@ -227,7 +301,7 @@ export function WatchedSyncControl({ accountEmail, profileId }: WatchedSyncContr
           disabled: !syncPolicy.ready,
           accessibilityLabel: 'Auto sync Watched',
           accessibilityHint: 'Turns automatic Watched sync through Orion Cloud on or off without deleting local or cloud data',
-          onValueChange: (enabled) => syncPolicy.setAutomatic('watched', enabled),
+          onValueChange: (enabled) => admissionOpen() && syncPolicy.setAutomatic('watched', enabled),
         } : undefined}
         action={showAction ? {
           label: actionLabel,
@@ -242,6 +316,7 @@ export function WatchedSyncControl({ accountEmail, profileId }: WatchedSyncContr
           disabled: busy,
           busy,
           onPress: () => {
+            if (!admissionOpen()) return;
             if (steadyActive) {
               manualSync.runManualSync();
             } else {
@@ -314,7 +389,7 @@ export function WatchedSyncControl({ accountEmail, profileId }: WatchedSyncContr
             onPress: () => {
               const choice = reviewResolution;
               setReviewResolution(null);
-              if (choice) steady.resolveReview(choice);
+              if (choice && admissionOpen()) steady.resolveReview(choice);
             },
           },
         ]}

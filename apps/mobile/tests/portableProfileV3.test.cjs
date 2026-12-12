@@ -54,10 +54,25 @@ test("P8.2 CloudProfileStore is concurrency-aware and backend-neutral", () => {
   assert.doesNotMatch(store, /window\.localStorage|mmkvStorageAdapter/);
 });
 
-test("P8.2 foundation does not activate cloud writes or library migration", () => {
+test("P8.2 foundation and authorized reconciliation keep Cloud writes inside the exact confirmed execution boundary", () => {
   const account = fs.readFileSync(path.join(mobileRoot, "src", "context", "AccountContext.tsx"), "utf8");
   const library = fs.readFileSync(path.join(mobileRoot, "src", "context", "LibraryContext.tsx"), "utf8");
 
-  assert.doesNotMatch(account, /CloudProfileStore|PortableProfileV3|drive\.appdata|appDataFolder/);
+  // 5D.3C.2B authorizes one additional store, only inside confirmed execution.
+  const start = account.indexOf('const runConfirmedLibraryReconciliation = useCallback');
+  const end = account.indexOf('/** Startup recovery already owns', start);
+  assert.ok(start >= 0 && end > start);
+  const confirmed = account.slice(start, end);
+  const other = account.slice(0,start) + account.slice(end);
+  assert.match(other, /new GoogleDriveCloudProfileStore\(email\)\.read\(key\)/);
+  assert.equal((other.match(/new GoogleDriveCloudProfileStore\(/g) || []).length, 1);
+  assert.equal((confirmed.match(/new GoogleDriveCloudProfileStore\(/g) || []).length, 1);
+  assert.equal((confirmed.match(/\.write\s*\(/g) || []).length, 1);
+  assert.match(confirmed, /admission\.close\(\)[\s\S]*assertClosed\(\)/);
+  assert.match(confirmed, /isLibraryRuntimeTransitionActiveV1\(null\)[\s\S]*isLibraryRuntimeTransitionActiveV1\(target\)/);
+  assert.match(confirmed, /request\.profile\.profileId !== target[\s\S]*await verifiedStore\(key\); assertStore\(key\);[\s\S]*native\.write\(key, request\); assertStore\(key\)/);
+  assert.match(confirmed, /executeConfirmedLiveReconciliationV1\(/);
+  assert.doesNotMatch(other, /\.write\s*\(/);
+  assert.doesNotMatch(account, /writePortableProfile|PortableProfileV3|drive\.appdata|appDataFolder|mmkvStorageAdapter|prepareGoogleLibraryProfileV1|finalizeGoogleLibraryProfileV1/);
   assert.doesNotMatch(library, /CloudProfileStore|PortableProfileV3|drive\.appdata|appDataFolder/);
 });

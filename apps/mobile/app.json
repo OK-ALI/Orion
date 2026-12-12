@@ -50,6 +50,7 @@
       "./plugins/withOrionGoogleIdentity",
       "./plugins/withOrionGoogleDriveAuthorization",
       "./plugins/withOrionUpdates",
+      "./plugins/withOrionLibraryExchange",
       [
         "expo-build-properties",
         {

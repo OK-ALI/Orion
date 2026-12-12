@@ -91,12 +91,12 @@ test('111Movies A/V qualification rejects fMP4 video-only HLS before READY and p
   assert.match(broker, /stage=hls-av-composition/);
   assert.match(broker, /code = "hls-audio-track-missing"/);
   assert.match(broker, /code = "hls-primary-media-audio-only"/);
-  assert.match(broker, /composition\.video && !composition\.audio && !separateAudioProven/);
+  assert.match(broker, /composition\.video && !composition\.audio && !separateAudioAvailable/);
 
   assert.match(broker, /master\.audioPlaylistUrl\?\.let \{ audioUrl ->/);
-  assert.match(broker, /probeHlsAudioRendition\(context, audioUrl\)/);
+  assert.match(broker, /probeHlsAudioRendition\(context, audioUrl, budget\)/);
   assert.match(broker, /urls\.addAll\(audioProbe\.urls\)/);
-  assert.match(broker, /separateAudioProven = true/);
+  assert.match(broker, /separateAudioAvailable = true\s*separateAudioObserved = audioProbe\.audio == HlsAudio\.SEPARATE_PROBED/);
   assert.match(broker, /parseHlsMedia\(audioUrl, body, "audio", allowAes128 = true\)/);
   assert.match(broker, /code = "hls-audio-rendition-invalid"/);
 

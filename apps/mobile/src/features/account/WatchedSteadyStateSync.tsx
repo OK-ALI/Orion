@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { startPortableProfileAutoSyncHeartbeat } from './portableProfileAutoSyncHeartbeat';
-import { runPortableProfileCloudTransaction } from './portableProfileCloudTransactionCoordinator';
+import { runPortableProfileCloudTransaction, isPortableProfileTransitionReservedError } from './portableProfileCloudTransactionCoordinator';
 import {
   reconcilePortableWatchedSteadyStateSyncV1,
   resolvePortableWatchedSteadyStateConflictV1,
@@ -101,6 +101,7 @@ export function WatchedSteadyStateSyncProvider({ children }: { children: React.R
     internetReachable: network.internetReachable,
     policyReady: syncPolicy.ready,
     libraryProfileReady: libraryProfile.cloudEligible,
+    isAdmissionOpen: libraryProfile.isAdmissionOpen,
     libraryProfileId: libraryProfile.profileId,
     watchedAutomatic,
     localTruthSignature,
@@ -112,6 +113,7 @@ export function WatchedSteadyStateSyncProvider({ children }: { children: React.R
     internetReachable: network.internetReachable,
     policyReady: syncPolicy.ready,
     libraryProfileReady: libraryProfile.cloudEligible,
+    isAdmissionOpen: libraryProfile.isAdmissionOpen,
     libraryProfileId: libraryProfile.profileId,
     watchedAutomatic,
     localTruthSignature,
@@ -151,6 +153,7 @@ export function WatchedSteadyStateSyncProvider({ children }: { children: React.R
   reconcileRef.current = async (mode) => {
     if (busyRef.current) return;
     const start = latestRef.current;
+    if (!start.isAdmissionOpen()) return;
     const profile = start.profile;
     if (start.accountPhase !== 'signed-in' || !profile) {
       setStatus({ phase: 'inactive', hasCheckpoint: false, count: null, message: null });
@@ -212,7 +215,8 @@ export function WatchedSteadyStateSyncProvider({ children }: { children: React.R
     const operationLocalSignature = start.localTruthSignature;
     const sameAccount = () => latestRef.current.profile?.accountId === operationProfileId
         && latestRef.current.libraryProfileReady
-        && latestRef.current.libraryProfileId === operationProfileId;
+        && latestRef.current.libraryProfileId === operationProfileId
+        && start.isAdmissionOpen();
     const automaticStillAllowed = () => mode === 'manual' || latestRef.current.watchedAutomatic;
     const canMutate = () => sameAccount() && automaticStillAllowed();
     const setPaused = () => setStatus({
@@ -307,6 +311,7 @@ export function WatchedSteadyStateSyncProvider({ children }: { children: React.R
       });
     } catch (error) {
       if (!sameAccount()) return;
+      if (isPortableProfileTransitionReservedError(error)) return;
       reportGoogleDriveCloudFailure('watched', error);
       setStatus({
         phase: 'error',
@@ -328,6 +333,7 @@ export function WatchedSteadyStateSyncProvider({ children }: { children: React.R
     if (busyRef.current) return;
     void (async () => {
       const start = latestRef.current;
+      if (!start.isAdmissionOpen()) return;
       const profile = start.profile;
       if (start.accountPhase !== 'signed-in' || !profile) return;
       if (!start.libraryProfileReady || start.libraryProfileId !== profile.accountId) return;
@@ -341,7 +347,8 @@ export function WatchedSteadyStateSyncProvider({ children }: { children: React.R
       const operationProfileId = profile.accountId;
       const sameAccount = () => latestRef.current.profile?.accountId === operationProfileId
         && latestRef.current.libraryProfileReady
-        && latestRef.current.libraryProfileId === operationProfileId;
+        && latestRef.current.libraryProfileId === operationProfileId
+        && start.isAdmissionOpen();
       busyRef.current = true;
       try {
         await runPortableProfileCloudTransaction(operationProfileId, async () => {
@@ -379,8 +386,9 @@ export function WatchedSteadyStateSyncProvider({ children }: { children: React.R
           ? { phase: 'synced', hasCheckpoint: true, count: result.count, message: `${itemLabel(result.count)} verified across this device and Orion Cloud.` }
           : { phase: 'paused', hasCheckpoint: true, count: result.count, message: `${itemLabel(result.count)} synced. Automatic Watched sync remains paused on this device.` });
         });
-      } catch {
+      } catch (error) {
         if (!sameAccount()) return;
+        if (isPortableProfileTransitionReservedError(error)) return;
         setStatus({ phase: 'error', hasCheckpoint: true, count: Object.keys(readLocalPreview().records).length, message: 'Orion could not verify the Watched resolution. Nothing was marked as synced.' });
       } finally {
         busyRef.current = false;

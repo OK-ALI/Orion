@@ -8,6 +8,7 @@ import { useOrionTheme } from '../context/ThemeContext';
 import { usesContrastSafePresentation } from '../features/appearance/appearanceStudioContrast';
 import { resolveMotionPolicy } from '../services/motionPolicy';
 import { useNetworkStatus } from '../context/NetworkContext';
+import { subscribeLibrarySelectionToolbar } from '../features/library/libraryExchangeRequest';
 
 /**
  * A single app-level express lane into Discover search.
@@ -26,6 +27,15 @@ export function GlobalSearchShortcut() {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
   const opacity = useRef(new Animated.Value(1)).current;
+  const [toolbarHeight,setToolbarHeight]=useState(0);
+  const lift=useRef(new Animated.Value(0)).current;
+  const libraryRoute=pathname==='/library';
+  useEffect(()=>subscribeLibrarySelectionToolbar(setToolbarHeight),[]);
+  useEffect(()=>{
+    if(!libraryRoute){lift.setValue(0);return;}
+    const animation=Animated.timing(lift,{toValue:toolbarHeight>0?-(toolbarHeight+16):0,duration:motion.reduceMotion?0:180,useNativeDriver:true});
+    animation.start();return()=>animation.stop();
+  },[libraryRoute,toolbarHeight,lift,motion.reduceMotion]);
 
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
@@ -71,7 +81,7 @@ export function GlobalSearchShortcut() {
         { right: Math.max(insets.right, 12) + 14, bottom: Math.max(insets.bottom, 8) + 18 },
       ]}
     >
-      <Animated.View style={{ transform: [{ scale }], opacity }}>
+      <Animated.View style={{ transform: libraryRoute ? [{ translateY:lift },{ scale }] : [{ scale }], opacity }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Search Orion"

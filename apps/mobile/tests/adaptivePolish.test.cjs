@@ -243,7 +243,9 @@ test("Phase 7 My List derives All, Unwatched and Watched views without new persi
   assert.match(library, /id: 'watched', label: 'Watched'/);
   assert.match(library, /savedItemWatchState\(watched, item\)/);
   assert.match(library, /data=\{filteredSavedItems\}/);
-  assert.match(library, /accessibilityHint=\{`Shows \$\{filter\.label\.toLowerCase\(\)\} titles in My List`\}/);
+  assert.match(library, /accessibilityHint=\{`Shows \$\{filter\.label\.toLowerCase\(\)\} titles in \$\{collectionLabel\}`\}/);
+  assert.match(library, /collectionLabel\s*=\s*collection\s*===\s*'shared'\s*\?\s*'Shared'\s*:\s*'My List'/);
+  assert.match(library, /filterMobileLibraryCollection\(/);
   assert.match(library, /No watched titles/);
   assert.match(library, /All caught up/);
 
@@ -332,7 +334,11 @@ test("Phase 7 ordinary browsing surfaces expose meaningful roles, state and scre
   assert.match(drawer, /accessibilityViewIsModal=\{!persistent\}/);
   assert.match(drawer, /accessibilityHint="Closes the Orion navigation drawer"/);
   assert.match(library, /AccessibilityInfo\.announceForAccessibility/);
-  assert.match(library, /accessibilityLabel=\{`\$\{tab\.label\}, \$\{counts\[tab\.id\]\} items`\}/);
+  assert.match(library, /const label = tab\.id\s*===\s*'saved'\s*\?\s*collectionLabel\s*:\s*tab\.label/);
+  assert.match(library, /accessibilityLabel=\{`\$\{label\}, \$\{counts\[tab\.id\]\} items`\}/);
+  assert.match(library, /accessibilityState=\{\{ selected: active, .*expanded:collectionOpen/);
+  assert.match(library, /accessibilityLabel="Close collection menu"/);
+  assert.match(library, /accessibilityRole="radio" accessibilityState=\{\{checked:selected\}\}/);
   assert.match(settings, /accessibilityRole="switch"/);
   assert.match(settings, /accessibilityState=\{\{ checked: preferences\.reducedMotion \}\}/);
   assert.match(detail, /accessibilityLabel="Go back"/);
@@ -698,7 +704,8 @@ test("Post-P7.1 collection navigation stacks the next Media Detail so Back prese
   // behavior for every other MediaCard caller.
   assert.match(card, /disabled\?: boolean/);
   assert.match(card, /contextLabel\?: string/);
-  assert.match(card, /accessibilityState=\{\{ disabled \}\}/);
+  assert.match(card, /accessibilityState=\{\{ disabled, .*selected:selectedForShare/);
+  assert.match(card, /onLongPress=\{disabled \|\| selectionMode \? undefined/);
 });
 
 test("Post-P7.1a keeps collection tabs fixed at normal phone text while preserving the accessibility fallback", () => {

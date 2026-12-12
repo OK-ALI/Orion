@@ -10,6 +10,7 @@ export interface MobilePageHeaderProps {
   subtitle?: string;
   trailing?: ReactNode;
   guide?: ReactNode;
+  guideLeading?: ReactNode;
   compact?: boolean;
   layoutMode?: 'regular' | 'compact';
   reserveFloatingTriggerInLandscape?: boolean;
@@ -21,6 +22,7 @@ export function MobilePageHeader({
   subtitle,
   trailing,
   guide,
+  guideLeading,
   compact = false,
   layoutMode = 'regular',
   reserveFloatingTriggerInLandscape = false,
@@ -55,8 +57,9 @@ export function MobilePageHeader({
   const trailingLayout = guideLayouts.trailing;
   const guideEnd = trailing ? (trailingLayout?.width ?? 0) + 8 : 0;
   const guideStart = eyebrow ? (eyebrowLayout?.width ?? 0) + HEADER_ACTION_GAP : 0;
+  const guideWidth = guideLeading ? GUIDE_TARGET * 2 : GUIDE_TARGET;
   const guideFits = !!guide && row && (!eyebrow || eyebrowLayout) && (!trailing || trailingLayout)
-    && row.height >= GUIDE_TARGET && row.width >= guideStart + GUIDE_TARGET + guideEnd;
+    && row.height >= GUIDE_TARGET && row.width >= guideStart + guideWidth + guideEnd;
   const measureHeader = ({ nativeEvent }: LayoutChangeEvent) => {
     const headerWidth = nativeEvent.layout.width;
     setHeaderFrame(previous => previous?.windowWidth === width && previous.width === headerWidth
@@ -78,7 +81,7 @@ export function MobilePageHeader({
     >
       <View style={styles.topRow} onLayout={guide ? guideLayout('row') : undefined}>
         {!!eyebrow && <Text onLayout={guide ? guideLayout('eyebrow') : undefined} style={[styles.eyebrow, { color: theme.accent }, !!trailing && (leftInset > 0 || rightInset > 0) && styles.eyebrowInset]}>{eyebrow}</Text>}
-        {guideFits && <View style={[styles.guide, { end: guideEnd, top: (row.height - GUIDE_TARGET) / 2 }]}>{guide}</View>}
+        {guideLeading ? (guideFits ? <View style={[styles.guide, { width: guideWidth, flexDirection: 'row', alignItems: 'center', end: guideEnd, top: (row.height - GUIDE_TARGET) / 2 }]}>{guideLeading}{guide}</View> : <View style={styles.trailing}>{guideLeading}</View>) : guideFits && <View style={[styles.guide, { end: guideEnd, top: (row.height - GUIDE_TARGET) / 2 }]}>{guide}</View>}
         {!!trailing && <View onLayout={guide ? guideLayout('trailing') : undefined} style={styles.trailing}>{trailing}</View>}
       </View>
       <Text accessibilityRole="header" style={[styles.title, (isCompact || isLandscape) && styles.titleCompact, { color: theme.text }]}>{title}</Text>

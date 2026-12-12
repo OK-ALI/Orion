@@ -99,3 +99,27 @@ export function replacePersistedMyListV1(
     throw error;
   }
 }
+
+
+/** The ordinary local toggle must not defer its ordering write to a React
+ * updater. Preserve raw local records (including legacy metadata) without
+ * applying the portable Cloud schema's stricter admission rules. */
+export function persistLocalMyListPairV1(
+  storage: IStorageAdapter, saved: Record<string, any>, order: string[],
+): void {
+  const previousSaved = storage.get(SAVED_KEY);
+  const previousOrder = storage.get(SAVED_ORDER_KEY);
+  const savedRaw = JSON.stringify(saved);
+  const orderRaw = JSON.stringify(order);
+  try {
+    storage.set(SAVED_KEY, savedRaw);
+    storage.set(SAVED_ORDER_KEY, orderRaw);
+    if (storage.get(SAVED_KEY) !== savedRaw || storage.get(SAVED_ORDER_KEY) !== orderRaw) {
+      throw new Error('MY_LIST_LOCAL_PAIR_VERIFY_FAILED');
+    }
+  } catch (error) {
+    try { restorePrevious(storage, previousSaved, previousOrder); }
+    catch { /* existing storage-health boundary surfaces persistent failure */ }
+    throw error;
+  }
+}

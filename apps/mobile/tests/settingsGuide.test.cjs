@@ -14,6 +14,9 @@ const accentHelperPath = path.resolve(__dirname, '../src/features/appearance/app
 function renderSettingsGuide(options = {}) {
   const h = createGuideHarness(options);
   h.unmount();
+  if (options.glimpseFlags) {
+    Object.assign(h.load(path.resolve(__dirname, '../src/features/glimpse/glimpseBuild.ts')), options.glimpseFlags);
+  }
   const guideModule = h.load(settingsGuidePath);
   const makeElement = () => React.createElement(guideModule.SettingsGuide);
   const rendered = h.render(makeElement());
@@ -33,7 +36,11 @@ const open = (h) => h.fireEvent.click(h.screen.getByRole('button', { name: 'Open
 
 const expectedSections = [
   'Navigate and organize Settings',
-  'Account and Orion Cloud',
+  'Local Profile, Google and Orion Cloud',
+  'Read sync status',
+  'Compare your Library copies',
+  'Review a merge or replacement',
+  'Disconnect and keep selected collections',
   'Appearance and themes',
   'Performance',
   'Home layout',
@@ -44,7 +51,7 @@ const expectedSections = [
   'Glimpse',
 ];
 
-test('Settings Guide uses the approved ten-section content and header-aligned placement', () => {
+test('Settings Guide uses the approved section order and header-aligned placement', () => {
   const h = renderSettingsGuide();
   const trigger = h.screen.getByRole('button', { name: 'Open Settings Guide' });
   const badge = h.screen.getByTestId('guide-badge-settings');
@@ -58,7 +65,7 @@ test('Settings Guide uses the approved ten-section content and header-aligned pl
   assert.equal(badgeStyle.height, '26px');
 
   open(h);
-  for (const title of expectedSections) assert.ok(h.screen.getByRole('heading', { name: title }));
+  assert.deepEqual(h.screen.getAllByRole('heading').map(heading => heading.textContent), ['Settings Guide', ...expectedSections]);
   assert.ok(h.screen.getByText('Settings Guide'));
   assert.ok(h.screen.getByTestId('guide-scroll-settings'), 'the Settings manual must use the existing scrollable Guide sheet');
   assert.ok(h.screen.getByRole('button', { name: 'Got it' }));
@@ -146,7 +153,7 @@ test('Settings Guide emits the existing typography in its rendered atomic CSS ru
     return matches[0];
   };
   const title = findRenderedText('Settings Guide');
-  const sectionTitle = findRenderedText('Account and Orion Cloud');
+  const sectionTitle = findRenderedText('Local Profile, Google and Orion Cloud');
   const body = h.screen.getByTestId('guide-body-settings-account');
 
   assert.equal(readAtomicCssDeclaration(title, 'font-family'), 'Outfit');
@@ -248,14 +255,51 @@ test('the long Settings Guide includes active Settings topics without inventing 
   const downloads = h.screen.getByTestId('guide-body-settings-downloads').textContent;
   const glimpse = h.screen.getByTestId('guide-body-settings-glimpse').textContent;
 
-  for (const label of ['My List', 'Watched', 'Viewing Activity', 'Auto sync']) assert.ok(account.includes(label));
+  for (const label of ['My List', 'Watched', 'Viewing Activity', 'Continue with Google', 'Connect Orion Cloud']) assert.ok(account.includes(label));
   for (const label of ['Projector Silver', 'Arctic Blue', 'Midnight Premiere', 'Custom Light', 'Custom Dark', 'Appearance Studio']) assert.ok(appearance.includes(label));
   for (const label of ['New movies', 'New series', 'New episodes', 'Anime releases', 'Upcoming reminders', 'My List releases', 'Orion updates', 'Sync alerts', 'Back online', 'Playback issues', 'Downloads', 'Quiet hours']) assert.ok(notifications.includes(label));
-  for (const label of ['Best available', '1080p', '720p', '480p', 'SubDL', 'Wyzie']) assert.ok(downloads.includes(label));
+  for (const label of ['Best available', '1080p', '720p', '480p', 'SubDL', 'Wyzie', 'Maximum subtitles per download', 'None to skip subtitle selection, or set a limit of 1 or 2. The default is 2.', 'If two are already attached, remove one before adding another.']) assert.ok(downloads.includes(label), label);
   for (const label of ['Start muted', 'Auto-advance', 'Ambient glow', 'Remember my place']) assert.ok(glimpse.includes(label));
 
   const fullText = h.screen.getByTestId('guide-sheet-settings').textContent;
   for (const reserved of ['Sync settings', 'Playback settings', 'Connect settings']) assert.ok(!fullText.includes(reserved));
+});
+
+test('Settings Guide explains the real sync statuses and the Device, Account and Cloud destinations', () => {
+  const h = renderSettingsGuide({ reduced: true });
+  open(h);
+  const body = id => h.screen.getByTestId('guide-body-settings-' + id).textContent;
+  const status = body('sync-status');
+  const labels = h.load(settingsGuidePath).SETTINGS_GUIDE.sections.find(section => section.id === 'sync-status').body;
+  assert.deepEqual(labels.filter(run => run.emphasis === 'strong').map(run => run.text),
+    ['Set up', 'Checking', 'Syncing', 'Synced', 'Paused', 'Offline', 'Needs review', 'Saved on this device', 'Available offline']);
+  assert.match(status, /Auto sync or use Sync now when available/);
+  assert.match(body('compare'), /Device only is your independent Local Profile\. Account is the signed-in account’s Library on this device\. Cloud is the Orion Cloud copy/);
+  assert.match(body('compare'), /stored entries.*exact episodes, plus active resume positions/s);
+  assert.match(body('compare'), /View comparison details.*Compare again.*Finish previous library update/s);
+  assert.match(body('library-choices'), /Merge Libraries combines eligible records into Account and Cloud.*review the verified removals/s);
+  assert.match(body('library-choices'), /Use Cloud Library replaces the Account Library on this device with the Cloud copy\. Use Device Library replaces Account and Cloud with the independent Device Library/);
+  assert.match(body('library-choices'), /Library → \?/);
+  assert.match(body('disconnect'), /Disconnect Google stops Cloud sync on this device and switches to your independent Local Profile/);
+  assert.match(body('disconnect'), /Disconnect Orion Cloud stops Cloud sync and keeps Google and the Account Library active on this device/);
+  assert.match(body('disconnect'), /follow the retry message.*review the current selections/is);
+  assert.doesNotMatch(body('compare'), /\b\d[\d,]*\b/);
+});
+
+test('Settings Guide advertises Glimpse only when the Settings availability predicate is enabled', () => {
+  for (const [production, preview] of [[true, false], [false, true], [false, false]]) {
+    const h = renderSettingsGuide({ reduced: true, glimpseFlags: {
+      GLIMPSE_PRODUCTION_ENABLED: production,
+      GLIMPSE_INTERNAL_PREVIEW: preview,
+    }});
+    open(h);
+    const architecture = h.load(path.resolve(__dirname, '../src/features/settings/settingsArchitecture.ts'));
+    const visible = architecture.MOBILE_ACTIVE_SETTINGS_SECTIONS.some(section => section.id === 'glimpse');
+    assert.equal(Boolean(h.screen.queryByRole('heading', { name: 'Glimpse' })), visible);
+    assert.equal(visible, production || preview);
+    assert.doesNotMatch(h.screen.getByTestId('guide-sheet-settings').textContent, /only when Glimpse Preview/);
+    h.rendered.unmount();
+  }
 });
 
 test('Settings Guide closes through Got it and restores focus without changing Settings state', async () => {
@@ -277,3 +321,14 @@ function toRgb(hex) {
   const channels = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
   return `rgb(${channels.join(', ')})`;
 }
+
+test('Settings Guide distinguishes device copy, Cloud setup, local replacement and interrupted recovery', () => {
+  const h = renderSettingsGuide();
+  open(h);
+  const body = id => h.screen.getByTestId('guide-body-settings-' + id).textContent;
+  assert.match(body('account'), /Keep Libraries Separate.*Copy Device Library.*on this device.*existing account opens its own Library.*Connect Orion Cloud is a separate step/s);
+  assert.match(body('sync-status'), /Check each collection in Account separately/);
+  assert.match(body('compare'), /Previously removed.*deletion.*comparison expires, you can still read it.*Before making changes, choose Compare again/s);
+  assert.match(body('library-choices'), /removed from Account and Cloud.*Review playback marker.*can’t restore.*Don’t clear app data/s);
+  assert.match(body('disconnect'), /Save & Sign Out.*Save & Disconnect.*Replace & Sign Out and Replace & Disconnect overwrite the selected local collections.*without saving/s);
+});

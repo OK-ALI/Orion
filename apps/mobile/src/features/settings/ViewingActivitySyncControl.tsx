@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   executePortableViewingActivityOneShotSyncV1,
@@ -10,8 +10,10 @@ import { PORTABLE_PROFILE_PRIMARY_KEY, type PortableViewingActivityStateV1 } fro
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { OrionDialog } from '../../components/OrionDialog';
 import { useLibrary } from '../../context/LibraryContext';
+import { useOrionLibraryProfile } from '../account/LibraryProfileContext';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { GoogleDriveCloudProfileStore } from '../account/googleDriveCloudProfileStore';
+import { runPortableProfileCloudTransaction, isPortableProfileTransitionReservedError } from '../account/portableProfileCloudTransactionCoordinator';
 import { useOrionSyncPolicy } from '../account/SyncPolicyContext';
 import { useViewingActivitySteadyStateSync } from '../account/ViewingActivitySteadyStateSync';
 import {
@@ -65,10 +67,10 @@ function resolutionMessage(
 }
 
 function inspectionMessage(result: Extract<PortableViewingActivityOneShotInspectionV1, { state: 'needs-review' }>): string {
-  if (result.reason === 'profile-identity-mismatch') return 'Viewing Activity in Orion Cloud belongs to a different Orion profile. Nothing was changed.';
-  if (result.reason === 'local-invalid') return 'Some verified local History or playback positions cannot be represented safely yet. Orion stopped without changing either copy.';
-  if (result.reason === 'cloud-invalid') return 'Viewing Activity in Orion Cloud contains data this Orion version cannot safely sync. Nothing was changed.';
-  return 'Orion could not find a safe first-sync choice for Viewing Activity. Nothing was overwritten.';
+  if (result.reason === 'profile-identity-mismatch') return 'This Cloud activity belongs to another profile. Nothing was changed.';
+  if (result.reason === 'local-invalid') return 'Some viewing activity can’t be synced safely. Both copies are unchanged.';
+  if (result.reason === 'cloud-invalid') return 'This Cloud activity can’t be synced by this version of Orion. Nothing was changed.';
+  return 'Couldn’t safely sync viewing activity. Nothing was overwritten.';
 }
 
 function executionMessage(reason: string, cloudWasWritten: boolean): string {
@@ -76,12 +78,14 @@ function executionMessage(reason: string, cloudWasWritten: boolean): string {
   if (reason === 'local-changed-during-sync') return `Viewing Activity changed on this device while sync was running.${cloudWasWritten ? ' The verified Cloud update was preserved, but enrollment was not completed.' : ''} Check again.`;
   if (reason === 'cloud-verification-failed') return 'Orion Cloud was updated, but Orion could not safely verify the new copy. Enrollment was not completed.';
   if (reason === 'local-apply-failed') return `Orion could not verify the local Viewing Activity update.${cloudWasWritten ? ' The verified Orion Cloud copy was preserved, but setup was not confirmed on this device.' : ''}`;
-  if (reason === 'resolution-no-longer-safe') return 'That sync choice is no longer safe because Viewing Activity changed. Check again.';
-  return 'Viewing Activity changed after the readiness check. Orion stopped before using the stale plan.';
+  if (reason === 'resolution-no-longer-safe') return 'Viewing activity changed. Check again.';
+  return 'Viewing activity changed. Check again.';
 }
 
 export function ViewingActivitySyncControl({ accountEmail, profileId }: ViewingActivitySyncControlProps) {
   const { theme } = useOrionTheme();
+  const libraryProfile = useOrionLibraryProfile();
+  const admissionOpen = () => libraryProfile.profileId === profileId && libraryProfile.isAdmissionOpen();
   const syncPolicy = useOrionSyncPolicy();
   const steady = useViewingActivitySteadyStateSync();
   const autoSyncEnabled = syncPolicy.getAutomatic('viewingActivity');
@@ -106,10 +110,18 @@ export function ViewingActivitySyncControl({ accountEmail, profileId }: ViewingA
   const [reviewResolution, setReviewResolution] = useState<'device' | 'cloud' | null>(null);
   const busyRef = useRef(false);
   const activeRef = useRef(true);
-  useEffect(() => {
+  const epochRef = useRef(0);
+  useLayoutEffect(() => {
     activeRef.current = true;
-    return () => { activeRef.current = false; };
-  }, [accountEmail, profileId]);
+    epochRef.current += 1;
+    setState({ phase: 'idle' });
+    setReviewResolution(null);
+    setResolution(null);
+    return () => {
+      activeRef.current = false;
+      epochRef.current += 1;
+    };
+  }, [accountEmail, profileId, libraryProfile.isAdmissionOpen]);
   const enrolled = !!checkpoint || state.phase === 'enrolled';
   const steadyActive = enrolled;
 
@@ -130,29 +142,48 @@ export function ViewingActivitySyncControl({ accountEmail, profileId }: ViewingA
   };
 
   const checkEnrollment = async () => {
+    if (!admissionOpen()) return;
     if (busyRef.current || enrolled) return;
     busyRef.current = true;
     setState({ phase: 'checking' });
+    const operationEpoch = epochRef.current;
+    const canProceed = () => activeRef.current && epochRef.current === operationEpoch && admissionOpen();
     try {
-      const result = await inspectPortableViewingActivityOneShotSyncV1({
-        store: new GoogleDriveCloudProfileStore(accountEmail),
-        profileKey: PORTABLE_PROFILE_PRIMARY_KEY,
-        profileId,
-        updatedBy: profileId,
-        localPreview: readLocalPreview(),
+      await runPortableProfileCloudTransaction(profileId, async () => {
+        if (!canProceed()) return;
+        if (loadViewingActivitySyncCheckpointV1(profileId)) {
+          setState({ phase: 'idle' });
+          steady.refresh();
+          return;
+        }
+        const nativeStore = new GoogleDriveCloudProfileStore(accountEmail);
+        const result = await inspectPortableViewingActivityOneShotSyncV1({
+          store: {
+            read: (key) => { if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED'); return nativeStore.read(key); },
+            write: (key, request) => { if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED'); return nativeStore.write(key, request); },
+          },
+          profileKey: PORTABLE_PROFILE_PRIMARY_KEY,
+          profileId,
+          updatedBy: profileId,
+          localPreview: readLocalPreview(),
+        });
+        if (!canProceed()) return;
+        if (result.state === 'aligned') {
+          saveViewingActivitySyncCheckpointV1(result.checkpoint);
+          setState({ phase: 'enrolled', history: result.localCount.history, progress: result.localCount.progress });
+          steady.refresh();
+        } else if (result.state === 'ready') {
+          setState({ phase: 'ready', inspection: result });
+        } else {
+          setState({ phase: 'needs-review', message: inspectionMessage(result) });
+        }
       });
-      if (!activeRef.current) return;
-      if (result.state === 'aligned') {
-        saveViewingActivitySyncCheckpointV1(result.checkpoint);
-        setState({ phase: 'enrolled', history: result.localCount.history, progress: result.localCount.progress });
-        steady.refresh();
-      } else if (result.state === 'ready') {
-        setState({ phase: 'ready', inspection: result });
-      } else {
-        setState({ phase: 'needs-review', message: inspectionMessage(result) });
+    } catch (error) {
+      if (!canProceed()) return;
+      if (isPortableProfileTransitionReservedError(error)) {
+        setState(state);
+        return;
       }
-    } catch {
-      if (!activeRef.current) return;
       setState({ phase: 'error', message: 'Orion could not check Viewing Activity with Orion Cloud. Nothing was uploaded or changed.' });
     } finally {
       busyRef.current = false;
@@ -160,34 +191,56 @@ export function ViewingActivitySyncControl({ accountEmail, profileId }: ViewingA
   };
 
   const confirmResolution = async () => {
+    if (!admissionOpen()) return;
     if (busyRef.current || state.phase !== 'ready' || !resolution || enrolled) return;
     const selected = resolution;
     const inspection = state.inspection;
     setResolution(null);
     busyRef.current = true;
     setState({ phase: 'syncing' });
+    const operationEpoch = epochRef.current;
+    const canProceed = () => activeRef.current && epochRef.current === operationEpoch && admissionOpen();
     try {
-      const result = await executePortableViewingActivityOneShotSyncV1({
-        store: new GoogleDriveCloudProfileStore(accountEmail),
-        profileKey: PORTABLE_PROFILE_PRIMARY_KEY,
-        profileId,
-        updatedBy: profileId,
-        resolution: selected,
-        expectedConfirmationKey: inspection.confirmationKey,
-        readLocalPreview,
-        applyLocalState,
-        shouldProceed: () => activeRef.current,
+      await runPortableProfileCloudTransaction(profileId, async () => {
+        if (!canProceed()) return;
+        if (loadViewingActivitySyncCheckpointV1(profileId)) {
+          setState({ phase: 'idle' });
+          steady.refresh();
+          return;
+        }
+        const nativeStore = new GoogleDriveCloudProfileStore(accountEmail);
+        const result = await executePortableViewingActivityOneShotSyncV1({
+          store: {
+            read: (key) => { if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED'); return nativeStore.read(key); },
+            write: (key, request) => { if (!canProceed()) throw Error('ORION_ENROLLMENT_CONTEXT_CHANGED'); return nativeStore.write(key, request); },
+          },
+          profileKey: PORTABLE_PROFILE_PRIMARY_KEY,
+          profileId,
+          updatedBy: profileId,
+          resolution: selected,
+          expectedConfirmationKey: inspection.confirmationKey,
+          readLocalPreview,
+          applyLocalState: (next) => {
+            if (!canProceed()) throw new Error('ORION_ENROLLMENT_CONTEXT_CHANGED');
+            applyLocalState(next);
+          },
+          shouldProceed: () => activeRef.current && epochRef.current === operationEpoch && admissionOpen(),
+        });
+        if (!canProceed()) return;
+        if (result.state === 'verified') {
+          saveViewingActivitySyncCheckpointV1(result.checkpoint);
+          setState({ phase: 'enrolled', history: result.count.history, progress: result.count.progress });
+          steady.refresh();
+        } else {
+          setState({ phase: 'needs-review', message: executionMessage(result.reason, result.cloudWasWritten) });
+        }
       });
-      if (!activeRef.current) return;
-      if (result.state === 'verified') {
-        saveViewingActivitySyncCheckpointV1(result.checkpoint);
-        setState({ phase: 'enrolled', history: result.count.history, progress: result.count.progress });
-        steady.refresh();
-      } else {
-        setState({ phase: 'needs-review', message: executionMessage(result.reason, result.cloudWasWritten) });
+    } catch (error) {
+      if (!canProceed()) return;
+      if (isPortableProfileTransitionReservedError(error)) {
+        setState(state);
+        return;
       }
-    } catch {
-      if (!activeRef.current) return;
       setState({ phase: 'error', message: 'Viewing Activity could not finish syncing safely. Orion left the operation incomplete instead of guessing.' });
     } finally {
       busyRef.current = false;
@@ -263,7 +316,7 @@ export function ViewingActivitySyncControl({ accountEmail, profileId }: ViewingA
           disabled: !syncPolicy.ready,
           accessibilityLabel: 'Auto sync Viewing Activity',
           accessibilityHint: 'Turns automatic history and playback-position sync through Orion Cloud on or off without deleting local or cloud data',
-          onValueChange: (enabled) => syncPolicy.setAutomatic('viewingActivity', enabled),
+          onValueChange: (enabled) => admissionOpen() && syncPolicy.setAutomatic('viewingActivity', enabled),
         } : undefined}
         action={showAction ? {
           label: actionLabel,
@@ -278,6 +331,7 @@ export function ViewingActivitySyncControl({ accountEmail, profileId }: ViewingA
           disabled: busy,
           busy,
           onPress: () => {
+            if (!admissionOpen()) return;
             if (enrolled) manualSync.runManualSync();
             else void checkEnrollment();
           },
@@ -312,7 +366,7 @@ export function ViewingActivitySyncControl({ accountEmail, profileId }: ViewingA
               <Pressable accessibilityRole="button" disabled={busy} onPress={() => setReviewResolution('cloud')} style={({ pressed }) => [styles.button, { backgroundColor: theme.elevated, borderColor: theme.border }, pressed && styles.pressed, busy && styles.disabled]}>
                 <Text style={[styles.buttonText, { color: theme.text }]}>Keep Orion Cloud</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" disabled={busy} onPress={() => autoSyncEnabled ? steady.refresh() : manualSync.runManualSync()} style={({ pressed }) => [styles.button, { backgroundColor: theme.elevated, borderColor: theme.border }, pressed && styles.pressed, busy && styles.disabled]}>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={() => admissionOpen() && (autoSyncEnabled ? steady.refresh() : manualSync.runManualSync())} style={({ pressed }) => [styles.button, { backgroundColor: theme.elevated, borderColor: theme.border }, pressed && styles.pressed, busy && styles.disabled]}>
                 <Text style={[styles.buttonText, { color: theme.text }]}>Check again</Text>
               </Pressable>
             </View>
@@ -377,7 +431,7 @@ export function ViewingActivitySyncControl({ accountEmail, profileId }: ViewingA
             onPress: () => {
               const choice = reviewResolution;
               setReviewResolution(null);
-              if (choice) steady.resolveReview(choice);
+              if (choice && admissionOpen()) steady.resolveReview(choice);
             },
           },
         ]}

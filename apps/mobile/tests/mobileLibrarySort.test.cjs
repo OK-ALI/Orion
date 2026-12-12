@@ -114,8 +114,8 @@ test('Library uses one aligned 2x3 deck and applies sort before media and watche
   assert.match(screen, /styles\.savedControlDeck/);
   assert.equal((screen.match(/style=\{styles\.savedControlRow\}/g) || []).length, 2);
   assert.match(screen, /savedControlCell: \{ flex: 1, minWidth: 0, minHeight: 44/);
-  assert.match(screen, /accessibilityLabel=\{`\$\{filter\.label\} My List filter, \$\{mediaFilterCounts\[filter\.id\]\} titles`\}/);
-  assert.match(screen, /accessibilityLabel=\{'Sort My List: ' \+ currentSortOption\?\.label\}/);
+  assert.match(screen, /accessibilityLabel=\{`\$\{filter\.label\} \$\{collectionLabel\} filter, \$\{mediaFilterCounts\[filter\.id\]\} titles`\}/);
+  assert.match(screen, /accessibilityLabel=\{'Sort '\+collectionLabel\+': ' \+ currentSortOption\?\.label\}/);
   assert.match(screen, /accessibilityState=\{\{ selected: active \}\}/);
   assert.match(screen, /AccessibilityInfo\.announceForAccessibility/);
   assert.doesNotMatch(screen, /sortMobileLibraryItems\(continueItems/);

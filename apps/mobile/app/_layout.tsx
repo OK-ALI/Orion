@@ -13,7 +13,9 @@ import { Outfit_400Regular, Outfit_600SemiBold, Outfit_700Bold, Outfit_900Black 
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useRef, useState } from 'react';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LibraryExchangeDialog } from '../src/features/library/LibraryExchangeDialog';
 import { LibraryProvider } from '../src/context/LibraryContext';
+import { OrionDialog } from '../src/components/OrionDialog';
 import { ThemeProvider, useOrionTheme } from '../src/context/ThemeContext';
 import { resolveMotionPolicy } from '../src/services/motionPolicy';
 import { PerformanceProvider } from '../src/context/PerformanceContext';
@@ -24,6 +26,7 @@ import { WatchedSteadyStateSyncProvider } from '../src/features/account/WatchedS
 import { ViewingActivitySteadyStateSyncProvider } from '../src/features/account/ViewingActivitySteadyStateSync';
 import { OrionSyncPolicyProvider } from '../src/features/account/SyncPolicyContext';
 import { LibraryProfileProvider, useOrionLibraryProfile } from '../src/features/account/LibraryProfileContext';
+import { LibraryRuntimeTransitionOverlay } from '../src/features/library/libraryRuntimeTransitionOverlay';
 import { OfflineBanner } from '../src/components/OfflineBanner';
 import { StorageUnavailableScreen } from '../src/components/StorageUnavailableScreen';
 import { MobileDiagnosticsBridge } from '../src/components/MobileDiagnosticsBridge';
@@ -122,11 +125,11 @@ function ThemedApplication() {
   const application = storageHealth.state === 'unavailable'
     ? <StorageUnavailableScreen errorCode={storageHealth.errorCode} />
     : libraryProfile.phase === 'error'
-      ? <StorageUnavailableScreen errorCode={libraryProfile.errorCode || 'LIBRARY_PROFILE_INIT_FAILED'} />
-      : !libraryProfile.ready || !libraryProfile.storage || !libraryProfile.scopeId
+      ? <StorageUnavailableScreen key={libraryProfile.errorCode || 'LIBRARY_PROFILE_INIT_FAILED'} errorCode={libraryProfile.errorCode || 'LIBRARY_PROFILE_INIT_FAILED'} onAcknowledgeHistoricalMarker={libraryProfile.acknowledgeHistoricalMarker} />
+      : !libraryProfile.presentationReady || !libraryProfile.storage || !libraryProfile.scopeId || libraryProfile.recoveryStage === 'complete'
         ? null
         : (
-      <LibraryProvider key={libraryProfile.scopeId} storage={libraryProfile.storage}>
+      <LibraryProvider key={libraryProfile.scopeId} profileId={libraryProfile.profileId} storage={libraryProfile.storage} isAdmissionOpen={libraryProfile.isAdmissionOpen} canPersistRetiringPlayback={libraryProfile.canPersistRetiringPlayback}>
         <MobileDownloadAvailabilityProvider>
           <MyListSteadyStateSyncProvider>
             <WatchedSteadyStateSyncProvider>
@@ -142,6 +145,7 @@ function ThemedApplication() {
                 <StatusBar style={theme.dark ? 'light' : 'dark'} />
                 <ReleaseWelcomeBoundary active={!showStartup}>
                   <MobileNotificationResponseRouter />
+                <LibraryExchangeDialog />
                 <Stack
                   screenOptions={{
                     headerShown: false,
@@ -183,6 +187,17 @@ function ThemedApplication() {
       style={[styles.application, { backgroundColor: theme.background }]}
     >
       {application}
+      <LibraryRuntimeTransitionOverlay recoveryStage={libraryProfile.recoveryStage}
+        checking={storageHealth.state !== 'unavailable' && libraryProfile.phase === 'preparing' && !libraryProfile.presentationReady}
+        onContinue={libraryProfile.acknowledgeRecoveryComplete} />
+      {libraryProfile.chooseDeviceLibrary && <OrionDialog
+        visible title="Your Local Library is available" icon="book-outline" dismissible={false} onDismiss={() => {}}
+        accessibleReviewLayout themedCollectionLayout
+        message="You already have a Library saved on this device. Keep it separate, or copy it to this Google account’s Library on this device. Orion Cloud setup is a separate step."
+        actions={[
+          { label: 'Keep Libraries Separate', role: 'primary', onPress: () => libraryProfile.chooseDeviceLibrary?.('separate') },
+          { label: 'Copy Device Library', role: 'secondary', onPress: () => libraryProfile.chooseDeviceLibrary?.('copy') },
+        ]} />}
       {showStartup && (
         <StartupIntro
           active={startupActive}

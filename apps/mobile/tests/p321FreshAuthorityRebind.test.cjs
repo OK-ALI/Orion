@@ -115,7 +115,9 @@ test('player arms refresh only for exact media and current provider', () => {
   let job = fixture().job;
   const hook = load('src/features/downloads/useDownloadSourceAutoReturn.ts', {
     react: { useRef: (value) => ({ current: value }), useEffect: (effect) => effect() },
-    'expo-router': { useRouter: () => ({ back() { throw new Error('unexpected return'); } }) },
+    'expo-router': { useRouter: () => ({ back() { throw new Error('unexpected return'); } }),
+      useNavigation: () => ({ isFocused: () => true }), useIsFocused: () => true },
+    './downloadPreferences': { getMobileDownloadPreferencesV1: () => { throw new Error('Context refresh must not consult new-download quality preferences'); } },
     './downloadRepository': { listMobileDownloadJobsV1: () => [job] },
     './downloadIdentity': identity,
     './nativeDownloadEngine': { retryNativeDownloadJobV1: async () => { throw new Error('unexpected retry'); } },
@@ -129,7 +131,7 @@ test('player arms refresh only for exact media and current provider', () => {
   hook.useDownloadSourceAutoReturnV1(target.itemKey, 'vidlink', { ...target.media, episode: 4 });
   assert.deepEqual(requested, []);
   hook.useDownloadSourceAutoReturnV1(target.itemKey, 'vidlink', target.media);
-  assert.deepEqual(requested, [[target.itemKey, 'fragments', 'vidlink']]);
+  assert.deepEqual(requested, [[target.itemKey, 'fragments', 'vidlink', undefined, 'context-refresh']]);
   job = { ...job, state: 'cancelled' };
   hook.useDownloadSourceAutoReturnV1(target.itemKey, 'vidlink', target.media);
   assert.equal(requested.length, 1);

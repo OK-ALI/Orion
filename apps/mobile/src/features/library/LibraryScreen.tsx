@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
+  BackHandler,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -10,7 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import type { ContinueWatchingEntry } from '@orion/shared/types';
 import { useLibrary } from '../../context/LibraryContext';
 import { useOrionTheme } from '../../context/ThemeContext';
@@ -18,6 +20,8 @@ import { decorativePresentationBorder } from '../appearance/appearanceStudioCont
 import { resolveMotionPolicy } from '../../services/motionPolicy';
 import { MediaCard } from '../../components/MediaCard';
 import { MobilePageHeader } from '../../components/MobilePageHeader';
+import { useOrionLibraryProfile } from '../account/LibraryProfileContext';
+import { requestLibraryExchange, subscribeLibrarySelection, publishLibrarySelectionToolbar } from './libraryExchangeRequest';
 import { LibraryGuide } from './LibraryGuide';
 import { OrionDialog } from '../../components/OrionDialog';
 import { ContinueWatchingCard } from './ContinueWatchingCard';
@@ -36,6 +40,8 @@ import {
   MOBILE_LIBRARY_SORT_SHORT_LABELS,
   countMobileLibraryMediaTypes,
   filterMobileLibraryItems,
+  filterMobileLibraryCollection,
+  type MobileLibraryCollection,
   normalizeMobileLibrarySort,
   sortMobileLibraryItems,
   type MobileLibrarySort,
@@ -76,8 +82,8 @@ function savedItemKey(item: any) {
 
 export default function LibraryScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string }>();
-  const { width, shortestEdge, isLandscape, isTablet } = useResponsiveLayout();
+  const params = useLocalSearchParams<{ tab?: string; collection?: string; watchedFilter?: string; mediaFilter?: string }>();
+  const { width, height, shortestEdge, isLandscape, isTablet } = useResponsiveLayout();
   const { theme, preferences, systemReducedMotion } = useOrionTheme();
   const motion = resolveMotionPolicy(preferences?.reducedMotion === true, systemReducedMotion);
   const { resolvedProfile } = usePerformanceProfile();
@@ -86,9 +92,33 @@ export default function LibraryScreen() {
     clearHistory, removeHistoryEntry, removeProgress, markProgressWatched,
     getContinueWatching, enrichPlaybackMetadata,
   } = useLibrary();
+  const {session:selectionSession}=useOrionLibraryProfile();
+  const [manualMode,setManualMode]=useState(false);
+  const [manualKeys,setManualKeys]=useState<string[]>([]);
+  const clearManual=useCallback(()=>{setManualMode(false);setManualKeys([]);},[]);
+  const toggleManual=useCallback((key:string)=>setManualKeys(keys=>keys.includes(key)?keys.filter(k=>k!==key):[...keys,key]),[]);
+  useEffect(()=>{clearManual();},[selectionSession,clearManual]);
+  useEffect(()=>subscribeLibrarySelection(event=>{if(event==='shared')clearManual();else {setManualMode(true);setActiveTab('saved');}}),[clearManual]);
+  useEffect(()=>{setManualKeys(keys=>{const kept=keys.filter(k=>!!saved[k]);return kept.length===keys.length?keys:kept;});},[saved]);
   const [activeTab, setActiveTab] = useState<LibraryTab>(() => validTab(params.tab));
-  const [savedFilter, setSavedFilter] = useState<SavedFilter>('all');
-  const [savedMediaFilter, setSavedMediaFilter] = useState<SavedMediaFilter>('all');
+  const toolbarOwner=useRef({}).current;
+  const [toolbarHeight,setToolbarHeight]=useState(0);
+  useEffect(()=>{if(manualMode&&activeTab==='saved')publishLibrarySelectionToolbar(toolbarOwner,toolbarHeight);
+    return()=>publishLibrarySelectionToolbar(toolbarOwner,0);},[manualMode,activeTab,toolbarHeight,toolbarOwner]);
+  const [collection,setCollection] = useState<MobileLibraryCollection>(() => params.collection==='shared'?'shared':'my-list');
+  const [collectionOpen,setCollectionOpen] = useState(false);
+  const [rootHeight,setRootHeight] = useState(height);
+  const [tabFrame,setTabFrame] = useState({x:0,y:0,width:0,height:0});
+  const [collectionAnchor,setCollectionAnchor] = useState({x:0,y:0,width:0,height:0});
+  useEffect(() => {
+    if (!collectionOpen) return;
+    const back=BackHandler.addEventListener('hardwareBackPress',()=>{setCollectionOpen(false);return true;});
+    return ()=>back.remove();
+  },[collectionOpen]);
+  useEffect(()=>{setCollectionOpen(false);},[width, isLandscape]);
+  useEffect(()=>{if(!manualMode)return;const back=BackHandler.addEventListener('hardwareBackPress',()=>{if(collectionOpen)return false;clearManual();return true;});return()=>back.remove();},[manualMode,collectionOpen,clearManual]);
+  const [savedFilter, setSavedFilter] = useState<SavedFilter>(()=>params.watchedFilter==='watched'||params.watchedFilter==='unwatched'?params.watchedFilter:'all');
+  const [savedMediaFilter, setSavedMediaFilter] = useState<SavedMediaFilter>(()=>params.mediaFilter==='movie'||params.mediaFilter==='tv'?params.mediaFilter:'all');
   const [savedSort, setSavedSort] = useState<MobileLibrarySort>(() => (
     normalizeMobileLibrarySort(mmkvStorageAdapter.get(MOBILE_LIBRARY_SORT_KEY))
   ));
@@ -97,10 +127,13 @@ export default function LibraryScreen() {
 
   useEffect(() => setActiveTab(validTab(params.tab)), [params.tab]);
 
-  const savedItems = useMemo(
-    () => savedOrder.map((key) => saved[key]).filter(Boolean),
-    [saved, savedOrder],
-  );
+  useEffect(() => { if(params.collection==='shared'||params.collection==='my-list')setCollection(params.collection); },[params.collection]);
+  useEffect(()=>{if(params.mediaFilter==='all'||params.mediaFilter==='movie'||params.mediaFilter==='tv')setSavedMediaFilter(params.mediaFilter);},[params.mediaFilter]);
+  useEffect(()=>{if(params.watchedFilter==='all'||params.watchedFilter==='watched'||params.watchedFilter==='unwatched')setSavedFilter(params.watchedFilter);},[params.watchedFilter]);
+  const allSavedItems = useMemo(() => savedOrder.map(key=>saved[key]).filter(Boolean),[saved,savedOrder]);
+  const sharedItems = useMemo(() => filterMobileLibraryCollection(allSavedItems,'shared'),[allSavedItems]);
+  const savedItems = useMemo(() => filterMobileLibraryCollection(allSavedItems,collection),[allSavedItems,collection]);
+  const collectionLabel=collection==='shared'?'Shared':'My List';
   const mediaFilterCounts = useMemo(
     () => countMobileLibraryMediaTypes(savedItems),
     [savedItems],
@@ -266,19 +299,21 @@ export default function LibraryScreen() {
   ) : null;
 
   return (
-    <View style={[styles.safeArea, { backgroundColor: theme.background }]}>
-      <MobilePageHeader reserveFloatingTriggerInLandscape eyebrow="YOUR STORIES" title="Library" subtitle="Saved stories, progress and watch history." guide={!dialog && !sortDialogOpen ? <LibraryGuide /> : undefined} trailing={historyAction} />
-      <View style={[styles.tabsFrame, styles.tabs, { paddingHorizontal: horizontalPadding }]}>
+    <View onLayout={event=>setRootHeight(event.nativeEvent.layout.height)} style={[styles.safeArea, { backgroundColor: theme.background }]}>
+      <MobilePageHeader reserveFloatingTriggerInLandscape eyebrow="YOUR STORIES" title="Library" subtitle="Saved stories, progress and watch history." guide={!dialog && !sortDialogOpen ? <LibraryGuide /> : undefined} guideLeading={activeTab === 'saved' && !dialog && !sortDialogOpen ? <Pressable accessibilityRole="button" accessibilityLabel="Library management" onPress={() => requestLibraryExchange({kind:'menu',collection,filteredKeys:filteredSavedItems.map(savedItemKey),filterLabel:[collection==='shared'?'Shared':'',savedMediaFilter==='movie'?'Movies':savedMediaFilter==='tv'?'TV & Anime':'',savedFilter==='watched'?'Watched':savedFilter==='unwatched'?'Unwatched':''].filter(Boolean).join(' - ')||'All'})} style={styles.managementTarget}>{({pressed})=><View pointerEvents="none" accessible={false} style={[styles.managementBadge,{borderColor:theme.accent,backgroundColor:pressed?theme.surfaceHover:theme.accentSoft}]}><Ionicons name="ellipsis-horizontal" size={16} color={theme.accent}/></View>}</Pressable> : undefined} trailing={historyAction} />
+      <View onLayout={event=>setTabFrame(event.nativeEvent.layout)} style={[styles.tabsFrame, styles.tabs, { paddingHorizontal: horizontalPadding }]} importantForAccessibility={collectionOpen?'no-hide-descendants':'auto'}>
           {TABS.map((tab, index) => {
             const active = activeTab === tab.id;
+            const label = tab.id==='saved'?collectionLabel:tab.label;
             return (
               <Pressable
                 key={tab.id}
                 accessibilityRole="tab"
-                accessibilityLabel={`${tab.label}, ${counts[tab.id]} items`}
-                accessibilityHint={`Shows ${tab.label.toLowerCase()} in Library`}
-                accessibilityState={{ selected: active }}
-                onPress={() => changeTab(index)}
+                accessibilityLabel={`${label}, ${counts[tab.id]} items`}
+                accessibilityHint={tab.id==='saved'?'Choose My List or Shared':`Shows ${tab.label.toLowerCase()} in Library`}
+                accessibilityState={{ selected: active, ...(tab.id==='saved'?{expanded:collectionOpen}:{}) }}
+                onLayout={tab.id==='saved'?event=>setCollectionAnchor(event.nativeEvent.layout):undefined}
+                onPress={() => { if(tab.id==='saved'&&active&&collectionAnchor.width>0)setCollectionOpen(true);else {setCollectionOpen(false);changeTab(index);} }}
                 style={({ pressed }) => [
                   styles.tab,
                   width < 430 && styles.tabCompact,
@@ -286,21 +321,23 @@ export default function LibraryScreen() {
                   pressed && styles.pressed,
                 ]}
               >
-                <Ionicons name={tab.icon} size={18} color={active ? theme.accent : theme.textSecondary} />
-                <Text style={[styles.tabText, { color: active ? theme.text : theme.textSecondary }]}>{tab.label}</Text>
+                <Ionicons name={tab.id==='saved'&&collection==='shared'?'people-outline':tab.icon} size={tab.id==='saved'?14:18} color={active ? theme.accent : theme.textSecondary} />
+                <Text style={[styles.tabText, { color: active ? theme.text : theme.textSecondary }]}>{label}</Text>
                 <Text style={[styles.count, { color: active ? theme.accent : theme.textMuted }]}>{counts[tab.id]}</Text>
+                {tab.id==='saved'&&<Ionicons name="chevron-down" size={12} color={active?theme.accent:theme.textSecondary}/>}
               </Pressable>
             );
           })}
       </View>
 
-      <View style={styles.pagerViewport}>
+      <View style={styles.pagerViewport} importantForAccessibility={collectionOpen?'no-hide-descendants':'auto'}>
         <GestureDetector gesture={pagerGesture}>
           <Animated.View style={[styles.pagerStrip, { width: width * TABS.length }, pagerStyle]}>
             <View style={[styles.page, { width }]}>
               <FlatList
                 key={`saved-${columnCount}`}
                 data={filteredSavedItems}
+                extraData={manualMode?manualKeys:null}
                 numColumns={columnCount}
                 keyExtractor={savedItemKey}
                 initialNumToRender={savedGridRenderBudget.initialNumToRender}
@@ -320,14 +357,15 @@ export default function LibraryScreen() {
                             <Pressable
                               key={filter.id}
                               accessibilityRole="tab"
-                              accessibilityLabel={`${filter.label} My List filter, ${mediaFilterCounts[filter.id]} titles`}
-                              accessibilityHint={active ? 'Shows all media in My List' : `Shows only ${filter.label.toLowerCase()} in My List`}
+                              accessibilityLabel={`${filter.label} ${collectionLabel} filter, ${mediaFilterCounts[filter.id]} titles`}
+                              accessibilityHint={active ? `Shows all media in ${collectionLabel}` : `Shows only ${filter.label.toLowerCase()} in ${collectionLabel}`}
                               accessibilityState={{ selected: active }}
                               onPress={() => {
                                 setSavedMediaFilter((current) => current === filter.id ? 'all' : filter.id);
+                                router.setParams({mediaFilter:active?'all':filter.id});
                                 AccessibilityInfo.announceForAccessibility(active
-                                  ? `All media in My List, ${savedItems.length} titles`
-                                  : `${filter.label} in My List, ${mediaFilterCounts[filter.id]} titles`);
+                                  ? `All media in ${collectionLabel}, ${savedItems.length} titles`
+                                  : `${filter.label} in ${collectionLabel}, ${mediaFilterCounts[filter.id]} titles`);
                               }}
                               style={({ pressed }) => [
                                 styles.savedControlCell,
@@ -349,8 +387,8 @@ export default function LibraryScreen() {
                         })}
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={'Sort My List: ' + currentSortOption?.label}
-                          accessibilityHint="Opens My List sort options"
+                          accessibilityLabel={'Sort '+collectionLabel+': ' + currentSortOption?.label}
+                          accessibilityHint={`Opens ${collectionLabel} sort options`}
                           onPress={() => setSortDialogOpen(true)}
                           style={({ pressed }) => [
                             styles.savedControlCell,
@@ -374,12 +412,13 @@ export default function LibraryScreen() {
                             <Pressable
                               key={filter.id}
                               accessibilityRole="tab"
-                              accessibilityLabel={`${filter.label} My List filter, ${savedFilterCounts[filter.id]} titles`}
-                              accessibilityHint={`Shows ${filter.label.toLowerCase()} titles in My List`}
+                              accessibilityLabel={`${filter.label} ${collectionLabel} filter, ${savedFilterCounts[filter.id]} titles`}
+                              accessibilityHint={`Shows ${filter.label.toLowerCase()} titles in ${collectionLabel}`}
                               accessibilityState={{ selected: active }}
                               onPress={() => {
                                 setSavedFilter(filter.id);
-                                AccessibilityInfo.announceForAccessibility(`${filter.label} My List filter, ${savedFilterCounts[filter.id]} titles`);
+                                router.setParams({watchedFilter:filter.id});
+                                AccessibilityInfo.announceForAccessibility(`${filter.label} ${collectionLabel} filter, ${savedFilterCounts[filter.id]} titles`);
                               }}
                               style={({ pressed }) => [
                                 styles.savedControlCell,
@@ -405,20 +444,26 @@ export default function LibraryScreen() {
                 )}
                 ListEmptyComponent={
                   savedFilter === 'all'
-                    ? emptyState('bookmark-outline', 'Your list is ready for its first story', 'Save a movie or series and it will appear here.')
+                    ? (collection==='shared'?emptyState('people-outline','Stories shared with you','Open a story someone sends you to add it here.'):emptyState('bookmark-outline', 'Your list is ready for its first story', 'Save a movie or series and it will appear here.'))
                     : savedFilter === 'watched'
                       ? emptyState('checkmark-circle-outline', 'No watched titles', 'Finished titles appear here.')
                       : emptyState('sparkles-outline', 'All caught up', 'Everything in My List is watched.')
                 }
                 renderItem={({ item }) => (
+                  <View style={{width:cardWidth}}>
                   <MediaCard
                     item={item}
                     watched={watchedSavedKeys.has(savedItemKey(item))}
+                    trailingMetadataSpace
+                    selectionMode={manualMode}
+                    selectedForShare={manualKeys.includes(savedItemKey(item))}
                     width={cardWidth}
-                    height={cardWidth * 1.52}
-                    style={{ marginRight: 0, marginBottom: 18 }}
-                    onPress={() => openDetails(item.id, item.media_type === 'tv' ? 'tv' : 'movie')}
+                    height={cardWidth * 1.52 + 20}
+                    style={{ marginRight: 0, marginBottom: 0 }}
+                    onPress={() => manualMode?toggleManual(savedItemKey(item)):openDetails(item.id, item.media_type === 'tv' ? 'tv' : 'movie')}
                   />
+                  <Pressable accessibilityRole={manualMode?'checkbox':'button'} accessibilityLabel={`${manualMode?'Select':'Share'} ${item.title || item.name || 'title'}`} accessibilityHint={manualMode?'Select or deselect this story.':'Hold to select multiple titles.'} accessibilityState={manualMode?{checked:manualKeys.includes(savedItemKey(item))}:{}} onPress={() => manualMode?toggleManual(savedItemKey(item)):requestLibraryExchange({kind:'title',keys:[savedItemKey(item)]})} onLongPress={()=>{if(!manualMode){setManualMode(true);setManualKeys([savedItemKey(item)]);}}} accessibilityActions={manualMode?[]:[{name:'longpress',label:'Select multiple titles'}]} onAccessibilityAction={event=>{if(!manualMode&&event.nativeEvent.actionName==='longpress'){setManualMode(true);setManualKeys([savedItemKey(item)]);}}} style={({pressed})=>[styles.titleShareTarget,pressed&&styles.pressed]}><View pointerEvents="none" style={[styles.titleShareBadge,{backgroundColor:theme.accentSoft,borderColor:theme.border}]}><Ionicons name={manualMode?(manualKeys.includes(savedItemKey(item))?'checkmark':'ellipse-outline'):'share-social-outline'} size={13} color={theme.accent}/></View></Pressable>
+                  </View>
                 )}
               />
             </View>
@@ -468,7 +513,34 @@ export default function LibraryScreen() {
         </GestureDetector>
       </View>
 
+      {manualMode && activeTab==='saved' && <View onLayout={e=>setToolbarHeight(e.nativeEvent.layout.height)} style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:8,paddingHorizontal:horizontalPadding,paddingVertical:8,backgroundColor:theme.elevated,borderTopWidth:1,borderColor:theme.border}}>
+        <Text accessibilityLiveRegion="polite" style={{flex:1,color:theme.text,fontWeight:'700'}}>{manualKeys.length} selected</Text>
+        <Pressable accessibilityRole="button" onPress={clearManual} style={{minHeight:44,justifyContent:'center',paddingHorizontal:8}}><Text style={{color:theme.textSecondary}}>Cancel</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityState={{disabled:!manualKeys.length}} disabled={!manualKeys.length} onPress={()=>requestLibraryExchange({kind:'selected',keys:manualKeys})} style={{minHeight:44,justifyContent:'center',paddingHorizontal:14,borderRadius:12,backgroundColor:theme.accentSoft}}><Text style={{color:theme.accent,fontWeight:'700'}}>Share ({manualKeys.length})</Text></Pressable>
+      </View>}
+      {collectionOpen && <View style={styles.collectionOverlay} accessibilityViewIsModal>
+        <Pressable style={StyleSheet.absoluteFill} onPress={()=>setCollectionOpen(false)} accessibilityRole="button" accessibilityLabel="Close collection menu" />
+        <Animated.View entering={motion.reduceMotion?undefined:FadeIn.duration(150)} style={[styles.collectionMenu,{
+          left: Math.max(8,tabFrame.x+collectionAnchor.x), top: Math.min(tabFrame.y+collectionAnchor.y+collectionAnchor.height+5,Math.max(8,rootHeight-132)),
+          maxHeight:Math.max(44,rootHeight-Math.min(tabFrame.y+collectionAnchor.y+collectionAnchor.height+5,Math.max(8,rootHeight-132))-8),
+          width: Math.min(Math.max(collectionAnchor.width,180),Math.max(0,width-tabFrame.x-collectionAnchor.x-12)),
+          backgroundColor:theme.elevated,borderColor:decorativePresentationBorder(theme),
+        }]}>
+          <ScrollView keyboardShouldPersistTaps="handled">{([{id:'my-list',label:'My List',count:allSavedItems.length,icon:'bookmark-outline'},{id:'shared',label:'Shared',count:sharedItems.length,icon:'people-outline'}] as const).map(option=>{
+            const selected=collection===option.id;
+            return <Pressable key={option.id} accessibilityRole="radio" accessibilityState={{checked:selected}} accessibilityLabel={`${option.label}, ${option.count} titles`}
+              onPress={()=>{setCollection(option.id);router.setParams({collection:option.id});setCollectionOpen(false);}}
+              style={({pressed})=>[styles.collectionOption,{backgroundColor:selected?theme.accentSoft:pressed?theme.surfaceHover:theme.elevated}]}>
+              <Ionicons name={option.icon} size={17} color={selected?theme.accent:theme.textSecondary}/>
+              <Text style={[styles.collectionLabel,{color:theme.text}]}>{option.label}</Text>
+              <Text style={[styles.count,{color:theme.textSecondary}]}>{option.count}</Text>
+              {selected&&<Ionicons name="checkmark" size={15} color={theme.accent}/>}
+            </Pressable>;
+          })}</ScrollView>
+        </Animated.View>
+      </View>}
       <LibrarySortDialog
+        eyebrow={collectionLabel.toUpperCase()}
         visible={sortDialogOpen}
         selected={savedSort}
         onDismiss={() => setSortDialogOpen(false)}
@@ -510,11 +582,19 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1 },
   container: { flex: 1 },
   tabsFrame: { paddingBottom: 12 },
+  collectionOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 50 },
+  collectionMenu: { position:'absolute', borderWidth:1, borderRadius:16, padding:4, gap:2, elevation:12, shadowColor:'#000', shadowOpacity:0.24, shadowRadius:12, shadowOffset:{width:0,height:5} },
+  collectionOption: { minHeight:44, paddingHorizontal:10, paddingVertical:7, flexDirection:'row', alignItems:'center', gap:8, borderRadius:12 },
+  collectionLabel: { flex:1, flexShrink:1, fontWeight:'700', fontSize:14 },
+  managementTarget: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  managementBadge: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  titleShareTarget: { position: 'absolute', bottom: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  titleShareBadge: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   headerAction: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   tabs: { flexDirection: 'row', gap: 8 },
   tab: { flex: 1, minHeight: 46, borderWidth: 1, borderRadius: 23, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   tabCompact: { paddingHorizontal: 5, gap: 4 },
-  tabText: { fontSize: 14, fontWeight: '700' },
+  tabText: { fontSize: 14, fontWeight: '700', flexShrink:1 },
   count: { fontSize: 12, fontWeight: '800', minWidth: 12, textAlign: 'center' },
   pagerViewport: { flex: 1, overflow: 'hidden' },
   pagerStrip: { flex: 1, flexDirection: 'row' },

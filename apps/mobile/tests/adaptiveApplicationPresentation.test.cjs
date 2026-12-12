@@ -567,7 +567,7 @@ test('Android Arctic artwork retains a transparent, contrast-safe status edge th
     [...layout.matchAll(/^import \{ (.*) \} from '(\.\.\/src\/[^']+)'/gm)]
       .map(([, names, id]) => [id, Object.fromEntries(names.split(', ').map(name => [name, name]))]),
   );
-  const profile = { ready: true, storage: {}, scopeId: 'fixture' };
+  const profile = { ready: true, presentationReady: true, storage: {}, scopeId: 'fixture', isAdmissionOpen: () => true, canPersistRetiringPlayback: () => false };
   const Stack = Object.assign(() => null, { Screen: 'Screen' });
   const load = loader({
     ...sharedStubs, ...localStubs, react: h.react,
@@ -1848,6 +1848,10 @@ test('Player route scopes the complete historical theme and native handoff witho
         } },
         AppState: { addEventListener: () => ({ remove: noop }) },
       },
+      'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 24, left: 0, right: 0 }) },
+      'expo-router': { useNavigation: () => { throw new Error('Movie theme fixture must not mount Offline Up Next'); } },
+      '../downloads/downloadRepository': { readMobileDownloadRepositoryV1: () => { throw new Error('Movie fixture must not consult offline successors'); } },
+      '../library/offlineArtworkCache': { getOfflineArtworkUri: () => { throw new Error('Movie fixture must not consult offline artwork'); } },
       '@expo/vector-icons': { Ionicons: () => null },
       '../../src/features/playback/PlayerScreen': { __esModule: true, default: PlayerScreen },
       '../services/storageAdapter': { mmkvStorageAdapter: {
@@ -1880,7 +1884,10 @@ test('Player route scopes the complete historical theme and native handoff witho
       assert.deepEqual(outer.theme, originalTheme);
       const { accent, onAccent, text, textSecondary, mediaScrim, surface, elevated, border } = expected;
       const payload = { accent, onAccent, text, textSecondary, mediaScrim, surface, elevated, border, reducedMotion: true };
-      assert.deepEqual(launches, [{ assetId: 'asset', initialPositionSeconds: 37, title: 'Fixture', presentation: 'fill', theme: payload }]);
+      assert.equal(launches.length, 1);
+      const { playbackSessionId } = launches[0];
+      assert.match(playbackSessionId, /^offline-player-[0-9a-z]+-[0-9a-z]+$/);
+      assert.deepEqual(launches, [{ assetId: 'asset', initialPositionSeconds: 37, title: 'Fixture', presentation: 'fill', theme: payload, playbackSessionId, upNext: null }]);
       const reference = document.createElement('span');
       reference.style.color = expected.text;
       assert.equal(view.getByText('Preparing source').style.color, reference.style.color);

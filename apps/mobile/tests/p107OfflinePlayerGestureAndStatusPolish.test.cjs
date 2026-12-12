@@ -97,8 +97,8 @@ test('horizontal swipe commits once on release and cancels on interruption', () 
   assert.match(finish, /commitUserSeek\(player, swipe\.targetMs\)/);
   assert.match(finish, /commitUserSeek\(player, OrionMediaPlayerSeekPolicy\.targetMs\(duration, progress, TIMELINE_PROGRESS_MAX\)\)/);
   assert.match(finish, /requestSeek\(player, target, playWhenSettled = playWhenSettled\)/);
-  assert.match(activity, /override fun onPause\(\) \{\s*hostResumed = false\s*finishSwipeSeek\(commit = false\)/);
-  assert.match(activity, /override fun onWindowFocusChanged\(hasFocus: Boolean\) \{\s*super\.onWindowFocusChanged\(hasFocus\)\s*if \(!hasFocus\) finishSwipeSeek\(commit = false\)/);
+  assert.match(activity, /override fun onPause\(\) \{\s*hostResumed = false\s*hideOfflineUpNext\(\)\s*finishSwipeSeek\(commit = false\)/);
+  assert.match(activity, /override fun onWindowFocusChanged\(hasFocus: Boolean\) \{\s*super\.onWindowFocusChanged\(hasFocus\)\s*if \(!hasFocus\) \{\s*hideOfflineUpNext\(\)\s*finishSwipeSeek\(commit = false\)\s*\}/);
   assert.match(activity, /panelStack\.add\(PanelEntry\(page, parentKey\)\)\s*finishSwipeSeek\(commit = false\)/);
 });
 
@@ -112,7 +112,7 @@ test('Slice D surfaces real buffering and delayed seek settlement with one subtl
   assert.match(activity, /OrionMediaPlayerSeekPolicy\.remainingMs\(request, SystemClock\.elapsedRealtime\(\)\)/);
   assert.match(activity, /MediaPlayer\.MEDIA_INFO_BUFFERING_START[\s\S]*buffering = true[\s\S]*updatePlaybackStatus\(\)/);
   assert.match(activity, /MediaPlayer\.MEDIA_INFO_BUFFERING_END[\s\S]*buffering = false[\s\S]*updatePlaybackStatus\(\)/);
-  assert.match(activity, /updateSubtitle\(actualPosition\)\s*updatePlaybackStatus\(\)/);
+  assert.match(activity, /updateSubtitle\(actualPosition\)\s*updateOfflineUpNext\(actualPosition, duration, player\)\s*updatePlaybackStatus\(\)/);
 });
 
 test('Slice D preserves MediaPlayer TextureView and the accepted Redmi-compatible seek core', () => {

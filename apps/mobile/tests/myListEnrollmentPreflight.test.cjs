@@ -183,7 +183,7 @@ test("P8.3 Candidate 1A Settings grammar stays flat and development diagnostics 
   const account = read("src/features/settings/AccountSettingsContent.tsx");
   const preflight = read("src/features/settings/MyListEnrollmentPreflight.tsx");
 
-  assert.match(account, /topDivider: \{ borderTopWidth: 1, paddingTop: spacing\[4\] \}/);
+  assert.match(account, /topDivider: \{ borderTopWidth: StyleSheet\.hairlineWidth, paddingTop: spacing\[3\] \}/);
   assert.match(account, /managementRow: \{ minHeight: 58, flexDirection: 'row'/);
   assert.match(account, /Orion Cloud/);
   assert.match(preflight, /title="My List"/);

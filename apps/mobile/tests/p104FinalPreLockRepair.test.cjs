@@ -149,22 +149,24 @@ test('P10.4 A2-S Mobile exposes safe subtitle candidates and preserves explicit 
   const modal = read('src', 'components', 'DownloadModal.tsx');
   const subtitles = read('src', 'features', 'downloads', 'downloadSubtitles.ts');
   const start = read('src', 'features', 'downloads', 'downloadStart.ts');
-  assert.match(modal, /const \[selectedSubtitleIds, setSelectedSubtitleIds\] = useState<string\[\]>\(\[\]\)/);
+  assert.match(modal, /const \[subtitleSelection, setSelectedSubtitleIds\] = useState<string\[\]>\(\[\]\)/);
   assert.match(modal, /setSelectedSubtitleIds\(\[\]\)/);
   assert.match(modal, /setSelectedSubtitleIds\(getPreferredMobileDownloadSubtitleIdsV1\(scoped\)\)/);
   assert.match(modal, /toggleSubtitleSelection/);
-  assert.match(modal, /current\.length >= 2/);
+  assert.match(modal, /selected\.length >= subtitleLimit/);
   assert.match(modal, /Subtitle tracks/);
-  assert.match(modal, /Choose up to 2/);
+  assert.match(modal, /Choose up to \{subtitleLimit\}/);
   assert.match(modal, /subtitles\.state !== 'idle' \? 'No match'/);
   assert.match(modal, /track\.languageLabel/);
   assert.match(modal, /track\.providerLabel/);
   assert.match(modal, /accessibilityState=\{\{ checked: selected, disabled \}\}/);
   assert.match(modal, /track\.label/);
   assert.match(modal, /selectedSubtitleAssetIds: selectedSubtitleIds/);
+  assert.match(modal, /subtitleSelection\s*\.filter\(\(id\) => eligibleSubtitleTracks\.some\(\(track\) => track\.id === id\)\)\s*\.slice\(0, subtitleLimit\)/);
+  assert.match(start, /const subtitleLimit = configuredLimit === 0 \|\| configuredLimit === 1 \? configuredLimit : 2/);
   assert.doesNotMatch(modal, /\.url\b|https:\/\//);
   assert.match(subtitles, /const \{ url: _url, \.\.\.safe \} = track/);
-  assert.match(start, /selectedSubtitleAssetIds = \[\.\.\.new Set\(input\.selectedSubtitleAssetIds \|\| \[\]\)\]\.slice\(0, 2\)/);
+  assert.match(start, /selectedSubtitleAssetIds = \[\.\.\.new Set\(input\.selectedSubtitleAssetIds \|\| \[\]\)\]\.slice\(0, subtitleLimit\)/);
 });
 
 

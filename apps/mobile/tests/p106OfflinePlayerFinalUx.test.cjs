@@ -143,7 +143,10 @@ test('P10.6-A3 replaces blind subtitle and sizing cycling with explicit accessib
   assert.match(activity, /"korean" -> "CC KO"/);
   assert.match(activity, /"japanese" -> "CC JA"/);
   assert.match(activity, /"chinese" -> "CC ZH"/);
-  assert.match(activity, /isSelected = option\.selected[\s\S]*?addLabelGlyph\(this, Glyph\.CHECK, 18, tint\)/);
+  const rows = activity.slice(activity.indexOf('val isChoice = option.kind'), activity.indexOf('importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES', activity.indexOf('val isChoice = option.kind')));
+  assert.match(rows, /glyph\(if \(option\.selected\) Glyph\.CHOICE_FILLED else Glyph\.CHOICE_RING, 14, indicatorTint\)/);
+  assert.match(rows, /setCompoundDrawablesRelativeWithIntrinsicBounds\(bullet, null, chevron, null\)/);
+  assert.match(rows, /isSelected = option\.selected/);
   assert.doesNotMatch(activity, /announceForAccessibility/);
   assert.match(
     activity,
@@ -178,7 +181,7 @@ test('P10.6-A3 makes the native landscape layout cutout-aware without touching p
   assert.match(activity, /safeInsetBottom/);
   assert.match(activity, /subtitleView\.maxWidth/);
   assert.match(activity, /ellipsize = TextUtils\.TruncateAt\.END/);
-  assert.match(activity, /leftMargin = safeInsetLeft \+ dp\(12\)/);
+  assert.match(activity, /leftMargin = safeInsetLeft \+ \(width - panelWidth\) \/ 2/);
   assert.match(activity, /rightMargin = safeInsetRight \+ dp\(12\)/);
 
   assert.match(activity, /val player = MediaPlayer\(\)/);

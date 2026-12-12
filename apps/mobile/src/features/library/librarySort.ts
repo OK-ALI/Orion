@@ -1,6 +1,10 @@
 export type MobileLibrarySort = 'manual' | 'title' | 'rating' | 'year';
 export type MobileLibraryMediaFilter = 'all' | 'movie' | 'tv';
 
+export type MobileLibraryCollection = 'my-list' | 'shared';
+export function filterMobileLibraryCollection<T>(items: readonly T[], collection: MobileLibraryCollection): T[] {
+  return collection === 'shared' ? items.filter(item => (item as any)?.sharedFromOrion === true) : [...items];
+}
 export const MOBILE_LIBRARY_SORT_KEY = 'orion.mobile.library.sort.v1';
 
 export const MOBILE_LIBRARY_SORT_OPTIONS: ReadonlyArray<{

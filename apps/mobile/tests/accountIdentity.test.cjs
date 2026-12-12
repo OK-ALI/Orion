@@ -70,7 +70,7 @@ test("P8.1 sign-out is explicit, busy-safe and preserves the local-library bound
   assert.match(types, /'signing-out'/);
   assert.match(context, /phase: 'signing-out'/);
   assert.match(context, /await clearAccountSession\(\)/);
-  assert.match(context, /Orion could not disconnect Google securely\. Nothing was removed/);
+  assert.match(context, /Orion could not verify secure Google disconnection\. Your libraries remain on this device/);
   assert.match(accountUi, /state\.phase === 'signing-out'/);
   assert.match(accountUi, /Disconnecting\.\.\./);
 });

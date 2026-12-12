@@ -32,6 +32,7 @@ import {
 } from "../../src/features/settings/settingsArchitecture";
 import { SettingsSectionNavigator } from "../../src/features/settings/SettingsSectionNavigator";
 import { useSettingsSectionOrderPreferences } from "../../src/features/settings/settingsSectionOrderPreferences";
+import { requestLibraryExchange } from "../../src/features/library/libraryExchangeRequest";
 import { AccountSettingsContent } from "../../src/features/settings/AccountSettingsContent";
 import { UpdatesSettingsContent } from "../../src/features/settings/UpdatesSettingsContent";
 import { NotificationSettingsContent } from "../../src/features/settings/NotificationSettingsContent";
@@ -254,6 +255,7 @@ export default function MobileSettingsScreen() {
                     onLayout={recordSectionLayout('account')}
                   >
                     <AccountSettingsContent />
+                    <Pressable accessibilityRole="button" accessibilityLabel="Library management" onPress={() => requestLibraryExchange({kind:'menu'})} style={{minHeight:48,flexDirection:'row',alignItems:'center',gap:12,padding:12,borderWidth:1,borderColor:theme.border,borderRadius:12,marginTop:12}}><Ionicons name="folder-open-outline" size={22} color={theme.text}/><Text style={{color:theme.text,fontWeight:'700',flex:1}}>Library management</Text><Ionicons name="chevron-forward" size={18} color={theme.textSecondary}/></Pressable>
                   </SettingsSection>
         );
       case 'appearance':

@@ -44,14 +44,18 @@ test("Phase 4 classifies structured storageQuotaExceeded and rate-limit reasons 
 test("Phase 4 storage meter uses Orion theme tokens, typography tokens, responsive layout, and accessible progress", () => {
   assert.match(account, /<GoogleDriveStorageUsage accountEmail=\{profile\.email\} \/>/);
   assert.match(meter, /useOrionTheme/);
-  assert.match(meter, /theme\.elevated/);
+  assert.match(meter, /styles\.panel, \{ borderTopColor: theme\.border \}/);
+  assert.match(meter, /Google Account Storage/);
+  assert.match(meter, /accessibilityLabel="About Google account storage"/);
+  assert.match(meter, /accessibilityState=\{\{ expanded: showInfo \}\}/);
   assert.match(meter, /theme\.border/);
   assert.match(meter, /theme\.accent/);
   assert.match(meter, /theme\.warning/);
   assert.match(meter, /theme\.danger/);
   assert.match(meter, /fontSizes/);
   assert.match(meter, /spacing/);
-  assert.match(meter, /radii/);
+  assert.match(meter, /progressTrack: \{ height: 4, borderRadius: 2/);
+  assert.match(meter, /iconButton: \{ minHeight: 44, minWidth: 44/);
   assert.match(meter, /useResponsiveLayout/);
   assert.match(meter, /layout === 'compact-phone' \|\| fontScale > 1\.15/);
   assert.match(meter, /accessibilityRole="progressbar"/);

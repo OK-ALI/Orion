@@ -125,12 +125,19 @@ test('legacy Anime variant can migrate only with matching verified profile-local
 function playerRouteFixture(library, initialRoute) {
   const harness = hookHarness(); let route = initialRoute;
   const general = { phase: 'general', selection: null, detail: null, error: null, manualGeneral() {}, recordSuccess() {}, prepare() {}, activate: () => false, retry() {} };
-  const loadPlayer = loader({ react: harness.react, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { View: 'View' },
-    'expo-router': { useLocalSearchParams: () => route, useRouter: () => ({ back() {}, replace() {} }) },
+  const router = { back() {}, replace() {} };
+  const navigation = { isFocused: () => true, addListener: () => () => {} };
+  const navigationContainer = { getCurrentRoute: () => ({ key: 'fixture-player', params: route }), addListener: () => () => {} };
+  const loadPlayer = loader({ react: harness.react, 'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react-native': { View: 'View', Platform: { OS: 'android' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
+    'expo-router': { useLocalSearchParams: () => route, useRouter: () => router,
+      useNavigation: () => navigation, useNavigationContainerRef: () => navigationContainer },
+    '../downloads/downloadRepository': { readMobileDownloadRepositoryV1: () => { throw new Error('Online playback must not read the offline download repository'); } },
+    '../library/offlineArtworkCache': { getOfflineArtworkUri: () => { throw new Error('Online playback must not access offline artwork'); } },
     '@orion/shared/api': { tmdbFetch: async () => ({ imdb_id: null }) },
     '../../context/LibraryContext': { useLibraryPlaybackActions: () => library.library },
     '../../services/sourceHealth': { getMobileSourceHealth: () => null, getMobileSourceHealthV2: () => null, hydrateMobileSourceHealth() {} },
-    '../../services/mobileDiagnostics': { reportMobileDiagnosticError() {}, updateMobileDiagnostics() {} },
+    '../../services/mobileDiagnostics': { reportMobileDiagnosticError() {}, updateMobileDiagnostics() {}, traceMobilePlayback() {} },
     './EmbedPlayerSurface': { EmbedPlayerSurface: 'EmbedPlayerSurface' }, './AnimeSourceChoices': { AnimeSourceChoices: 'AnimeSourceChoices' },
     './useAnimeSource': { useAnimeSource: () => general }, './animeSourceAffinity': { clearAnimeFlowChoice() {} },
     './OrionFinalizedPlayerActivitySurface': { OrionFinalizedPlayerActivitySurface: 'FinalizedPlayer' },
@@ -140,7 +147,7 @@ function playerRouteFixture(library, initialRoute) {
     './MobilePlayerController': { MobilePlayerControllerProvider: 'Controller', useMobilePlayerController() {} },
     './NextEpisodePrompt': { NextEpisodePrompt: 'NextEpisodePrompt' },
     '../../components/player/PlayerStateOverlay': { PlayerStateOverlay: 'PlayerStateOverlay' },
-    './usePlayerOrientation': { usePlayerOrientation: () => ({ isLandscape: true, toggleOrientation() {}, releaseOrientation: async () => {} }) } });
+    './usePlayerOrientation': { usePlayerOrientation: () => ({ isLandscape: true, isPlayerForeground: () => true, toggleOrientation() {}, releaseOrientation: async () => {} }) } });
   harness.start(loadPlayer('apps/mobile/src/features/playback/PlayerScreen.tsx').default, {});
   function find(name, tree) {
     if (arguments.length === 1) tree = harness.result;
