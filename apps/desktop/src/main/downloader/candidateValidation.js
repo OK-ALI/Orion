@@ -1,4 +1,6 @@
 const { isObviousMediaSegmentUrl } = require("./mediaSegments");
+const { parseDash } = require("./dashManifest");
+const { transportDeclarations } = require("./hlsAudioAdmission");
 
 function getHeader(headers, name) {
   const wanted = String(name || "").toLowerCase();
@@ -62,7 +64,10 @@ function inspectDashProbe(response) {
   if (/urn:uuid:(?:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed|9a04f079-9840-4286-ab92-e65be0885f95)/i.test(manifest)) {
     return { ok: false, code: "drm", error: "This DASH stream uses unsupported DRM encryption." };
   }
-  return { ok: true, kind: "dash", strategy: "direct", variants: [], isMaster: true };
+  try { parseDash(manifest); } catch {
+    return { ok: false, code: "unsupported_dash", error: "This source did not provide a supported, unprotected DASH recording." };
+  }
+  return { ok: true, kind: "dash", strategy: "dash-proxy", variants: [], isMaster: true };
 }
 
 function isKnownVideoMagic(body) {
@@ -77,7 +82,7 @@ function isKnownVideoMagic(body) {
 function looksLikeTextPayload(body) {
   const sample = Buffer.from(body || []).subarray(0, 512).toString("utf8").trim().toLowerCase();
   return sample.startsWith("<!doctype html") || sample.startsWith("<html") ||
-    sample.startsWith("{") || sample.startsWith("[") || sample.startsWith("<?xml");
+    sample.startsWith("{") || sample.startsWith("[") || sample.startsWith("<?xml") || /^webvtt(?:\s|$)/.test(sample);
 }
 
 function inspectDirectProbe(response, candidate = {}) {
@@ -94,7 +99,7 @@ function inspectDirectProbe(response, candidate = {}) {
     return { ok: false, code: "empty_media", error: "The source returned no media bytes." };
   }
   const contentType = getHeader(response.headers, "content-type").toLowerCase();
-  if (/text\/html|application\/(?:json|xml)|text\/plain/.test(contentType) || looksLikeTextPayload(response.body)) {
+  if (/text\/(?:html|vtt)|application\/(?:json|xml)|text\/plain/.test(contentType) || looksLikeTextPayload(response.body)) {
     return { ok: false, code: "not_video", error: "The captured DIRECT response is a document/API response, not playable video media." };
   }
   const capturedType = String(candidate.contentType || "").toLowerCase();
@@ -120,7 +125,13 @@ function inspectMediaProbe(response) {
     return { ok: false, code: "empty_media", error: "The source returned no media bytes." };
   }
   const contentType = getHeader(response.headers, "content-type").toLowerCase();
-  if (/text\/html|application\/(?:json|xml)|text\/plain/.test(contentType) || looksLikeTextPayload(body)) {
+  const textPayload = looksLikeTextPayload(body);
+  // Some HLS CDNs label muxed MPEG-TS as HTML. Require the existing bounded,
+  // CRC-valid audio/video declaration before accepting this exact MIME mismatch.
+  const streams = response.statusCode === 200 && contentType.split(";")[0].trim() === "text/html" && !textPayload
+    ? transportDeclarations(body) : null;
+  const mislabeledMuxedTransport = streams?.hasVideo === true && streams.hasAudio === true;
+  if ((/text\/(?:html|vtt)|application\/(?:json|xml)|text\/plain/.test(contentType) && !mislabeledMuxedTransport) || textPayload) {
     return { ok: false, code: "not_media", error: "The source returned a document instead of media bytes." };
   }
   return { ok: true, verified: true, mediaBytes: body.length };

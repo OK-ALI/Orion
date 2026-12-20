@@ -60,7 +60,8 @@ describe("Cinema source registry", () => {
     ]) {
       expect(controller).not.toMatch(/currentSrc\?\.tag|savedSrc\?\.tag/);
       expect(controller).toMatch(/normalizeSelectableSourceId\(playerSource/);
-      expect(controller).toMatch(/STORAGE_KEYS\.PLAYER_SOURCE/);
+      expect(controller).toMatch(/getPreferredSource/);
+      expect(controller).not.toMatch(/storage\.set\(STORAGE_KEYS\.PLAYER_SOURCE/);
     }
   });
 

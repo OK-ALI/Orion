@@ -1,0 +1,14 @@
+.source-dropdown__heading { padding: 10px 14px 6px; color: var(--text3); font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+.anime-identity-status { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; gap: 16px; text-align: center; background: var(--bg); color: var(--text); }
+.anime-identity-status > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+
+.source-dropdown.source-dropdown--anime {
+  width:min(380px,calc(100vw - 32px));min-width:0;
+  left:clamp(16px,var(--anime-menu-left),calc(100vw - min(380px,calc(100vw - 32px)) - 16px));
+  top:clamp(16px,var(--anime-menu-top),max(16px,calc(100vh - 436px)));
+  max-height:min(420px,calc(100vh - 32px));
+}
+.source-dropdown--anime .source-dropdown__identity small{white-space:normal;overflow-wrap:anywhere}
+
+.anime-handoff-notice{position:absolute;bottom:16px;left:16px;right:16px;z-index:40;display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text1);font-size:13px;line-height:1.5}
+.anime-handoff-notice span{flex:1 1 180px;overflow-wrap:anywhere}

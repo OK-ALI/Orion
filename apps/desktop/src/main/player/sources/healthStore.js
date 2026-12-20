@@ -94,7 +94,7 @@ function createSourceHealthStore({ filePath = null, now = () => Date.now() } = {
       consecutiveFailures,
       lastSuccessAt: successful ? timestamp : previous.lastSuccessAt,
       lastFailureAt: failed ? timestamp : previous.lastFailureAt,
-      cooldownUntil: successful ? null : consecutiveFailures >= 2 ? timestamp + FAILURE_COOLDOWN_MS : previous.cooldownUntil,
+      cooldownUntil: successful ? null : failed && consecutiveFailures >= 2 ? timestamp + FAILURE_COOLDOWN_MS : previous.cooldownUntil,
       reasonCode: event.reasonCode && VALID_REASONS.has(event.reasonCode) ? event.reasonCode : failed ? "unknown" : null,
       redactedMessage: cleanText(event.message),
       updatedAt: timestamp,

@@ -1,3 +1,4 @@
+import DownloadRecoveryConsent from "../../player/components/DownloadRecoveryConsent";
 import { PLAYBACK_INTENT } from "../../player/services/playbackIntent";
 import {
   useState,
@@ -168,9 +169,14 @@ export default function TVOverlays({ model }) {
           onClose={() => setShowBlockedModal(false)}
         />
       )}
-{showDownload && (
+      {(showDownload || model.downloadResolutionActive || model.downloadResolutionError) && (
         <DownloadModal
           onClose={closeDownload}
+          preparing={model.downloadResolutionActive}
+          preparationError={model.downloadResolutionError}
+          preparationSourceId={model.downloadTarget?.sourceId}
+          onPrepareSource={model.downloadTarget || model.downloadResolutionError ? model.prepareDownloadSource : undefined}
+          currentPlaybackSourceId={!model.downloadTarget ? model.playerSource : undefined}
           captureSessionId={model.captureSessionId}
           m3u8Url={m3u8Url}
           m3u8Context={m3u8Context}
@@ -197,6 +203,8 @@ export default function TVOverlays({ model }) {
           expectedDurationConfidence={Number(modalRuntime) > 0 ? "exact" : "approximate"}
         />
       )}
+      {/* Keep consent above the mounted download flow without resetting its choices. */}
+      <DownloadRecoveryConsent consent={model.downloadConsent} onAnswer={model.answerDownloadConsent} />
 </>
   );
 }

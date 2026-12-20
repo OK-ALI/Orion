@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { rememberSourceAffinity } from "../services/sourceAffinity";
 import { markHistoryPlaybackVerified } from "../../../services/viewingStateVerification";
 import { updateCinemaSourceHealth } from "../sources/registry";
 import {
@@ -16,12 +17,17 @@ export function useCinemaPlaybackEvidence({
   mediaType,
   resetKey,
   viewingKey = null,
+  affinitySourceRef = null,
+  recordAffinity = true,
+  onVerified = null,
   webviewRef,
   durationRef = null,
   lastKnownTimeRef,
   setWebviewLoading,
   setShowFailoverPrompt,
 }) {
+  const verifiedCallbackRef = useRef(onVerified);
+  verifiedCallbackRef.current = onVerified;
   const healthStartedAtRef = useRef(Date.now());
   const healthEvidenceRef = useRef({ lastTime: null, advances: 0, ready: false });
   const playerEventProgressRef = useRef(null);
@@ -45,12 +51,17 @@ export function useCinemaPlaybackEvidence({
     if (!progress || progress.duration <= 0) return healthEvidenceRef.current.ready === true;
     const transition = observePlaybackEvidence(healthEvidenceRef.current, progress);
     if (transition.becameReady) {
+      healthEvidenceRef.current.failed = false;
       const verifiedAt = Date.now();
       reportSourceHealth("ready");
+      if (recordAffinity) verifiedCallbackRef.current?.();
+      if (recordAffinity && affinitySourceRef?.current === sourceId) {
+        rememberSourceAffinity(viewingKeyRef.current, sourceId, verifiedAt);
+      }
       if (viewingKeyRef.current) markHistoryPlaybackVerified(viewingKeyRef.current, verifiedAt);
     }
     return transition.ready;
-  }, [reportSourceHealth]);
+  }, [reportSourceHealth, affinitySourceRef, recordAffinity, sourceId]);
 
   useEffect(() => {
     healthStartedAtRef.current = Date.now();
@@ -76,7 +87,17 @@ export function useCinemaPlaybackEvidence({
     if (!webview) return undefined;
     const handlePlayerEvent = (event) => {
       if (event?.channel !== "orion-player-event") return;
-      const progress = normalizePlayerEventProgress(event.args?.[0]);
+      if (sourceId === 'anilink' && event.args?.[0]?.ownerUrl !== webview.getAttribute?.('src')) return;
+      const value = event.args?.[0];
+      if (sourceId === 'anilink' && value?.event === 'error' && value.errorCode === 'provider-unavailable') {
+        healthEvidenceRef.current = { lastTime: null, advances: 0, ready: false, failed: true };
+        playerEventProgressRef.current = null;
+        reportSourceHealth('failed', 'provider-unavailable', 'This source could not load the video. Try again or choose another source.');
+        setWebviewLoading(false);
+        setShowFailoverPrompt(true);
+        return;
+      }
+      const progress = normalizePlayerEventProgress(value);
       if (!progress) return;
       playerEventProgressRef.current = progress;
       if (progress.duration <= 0) return;
@@ -90,7 +111,7 @@ export function useCinemaPlaybackEvidence({
     };
     webview.addEventListener("ipc-message", handlePlayerEvent);
     return () => webview.removeEventListener("ipc-message", handlePlayerEvent);
-  }, [playing, sourceId, durationRef, lastKnownTimeRef, observePlaybackProgress, setWebviewLoading, setShowFailoverPrompt, webviewRef]);
+  }, [playing, sourceId, durationRef, lastKnownTimeRef, observePlaybackProgress, reportSourceHealth, setWebviewLoading, setShowFailoverPrompt, webviewRef]);
 
   return {
     healthEvidenceRef,

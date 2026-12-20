@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import {isAnimeIdentityHold,holdAnimeSession} from '../features/anime/services/animeSessionBoundary';
 import ErrorBoundary from "../components/common/ErrorBoundary";
 import WindowTitlebar from "../components/layout/WindowTitlebar";
 import { storage, STORAGE_KEYS } from "../services/settingsStore";
@@ -31,7 +32,8 @@ import { useEpisodeNotifications } from "./hooks/useEpisodeNotifications";
 import { useApiSession } from "./hooks/useApiSession";
 import AppRoutes from "./AppRoutes";
 import AppOverlays from "./AppOverlays";
-import WhatsNewModal from "./components/WhatsNewModal";
+import { captureFeedbackContext } from '../features/feedback/feedbackPresentation';
+import {getWelcomeDestination} from "./welcome/welcomeState";
 import {
   buildPlaybackHandoff,
   settlePlaybackStateWithin,
@@ -47,7 +49,6 @@ import { MusicConnectionBridge } from "../features/music/context/MusicProvider";
 import useDesktopNetworkRecovery from "./hooks/useDesktopNetworkRecovery";
 import { DesktopSyncProviders } from "../features/account/DesktopSyncProviders";
 
-const WHATS_NEW_EDITION = "orion-x-music-planet";
 import { claimPlayback } from "./playback/PlaybackCoordinator";
 import MusicPlayerBar from "../features/music/player/MusicPlayerBar";
 import SearchOrb from "../components/search/SearchOrb";
@@ -66,7 +67,7 @@ export default function App() {
     skipped,
   } = useApiSession();
   const [page, setPage] = useState(() => {
-    const start = storage.get("startPage") || "home";
+    const start = getWelcomeDestination() || storage.get("startPage") || "home";
     return start === "history" ? "library" : start;
   });
   const [selected, setSelected] = useState(null);
@@ -97,40 +98,6 @@ export default function App() {
   const [authSkipped, setAuthSkipped] = useState(() => !!storage.get("google_auth_skipped"));
   const [syncMessage, setSyncMessage] = useState(null);
   const lastUploadedDataRef = useRef("");
-
-  // What's New Overlay States & Hooks
-  const [showWhatsNew, setShowWhatsNew] = useState(false);
-  const [appVersion, setAppVersion] = useState("");
-
-  useEffect(() => {
-    if (window.electron?.getAppVersion) {
-      window.electron.getAppVersion().then((version) => {
-        const lastSeen = localStorage.getItem("orion_whats_new_seen_version");
-        const releaseKey = `${version}:${WHATS_NEW_EDITION}`;
-        setAppVersion(version);
-        if (lastSeen !== releaseKey) {
-          setShowWhatsNew(true);
-        }
-      });
-    }
-  }, []);
-
-  const dismissWhatsNew = () => {
-    setShowWhatsNew(false);
-    if (appVersion) {
-      localStorage.setItem("orion_whats_new_seen_version", `${appVersion}:${WHATS_NEW_EDITION}`);
-    }
-  };
-
-  const enterMusicFromWhatsNew = () => {
-    dismissWhatsNew();
-    baseNavigate("music-home");
-  };
-
-  const continueCinemaFromWhatsNew = () => {
-    dismissWhatsNew();
-    if (String(page).startsWith("music-")) baseNavigate("home");
-  };
 
   const syncFromCloud = useCallback(async (profileId = "") => {
     if (!window.electron?.downloadSync) return false;
@@ -584,6 +551,7 @@ export default function App() {
   const handlePlaybackSession = useCallback((session) => {
     // The old page can finish an effect while its mini/pop-out handoff commits.
     if (["mini", "popout"].includes(playbackSessionRef.current?.mode)) return;
+    if (isAnimeIdentityHold(session)) { setPlaybackSession(current => holdAnimeSession(current,session)); return; }
     if (session) {
       claimPlayback("video");
       setPlaybackSession({ ...session, mode: "embedded" });
@@ -592,7 +560,6 @@ export default function App() {
   }, []);
 
   useSmartConnectTelemetry({ page, playbackSession });
-
 
   const handlePlayHomeLocal = useCallback((download) => {
     setMiniPlayer(null);
@@ -895,7 +862,10 @@ export default function App() {
         <Sidebar
           activePage={page}
           page={page}
-          onNavigate={(targetPage, targetData) => {
+          onNavigate={async (targetPage, targetData) => {
+            if (targetPage === "feedback" || targetPage === "music-feedback") {
+              navigate(targetPage, { feedbackStartError: await captureFeedbackContext(page, !offline) }); return;
+            }
             if (targetPage === "connect") {
               setShowConnectModal(true);
             } else {
@@ -986,109 +956,6 @@ export default function App() {
         }} />
          {worldTransition && <div className={`music-world-transition ${worldTransition}`} aria-hidden="true" />}
 
-        {showWhatsNew && <WhatsNewModal version={appVersion} onEnterMusic={enterMusicFromWhatsNew} onContinueCinema={continueCinemaFromWhatsNew} />}
-
-        {false && showWhatsNew && (
-          <div className="close-confirm-overlay" style={{ zIndex: 9999999 }}>
-            <div className="close-confirm-modal" style={{ 
-              background: "rgba(20, 20, 20, 0.85)", 
-              backdropFilter: "blur(25px)", 
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              padding: "32px 28px",
-              borderRadius: 16,
-              maxWidth: 480,
-              width: "90%",
-              textAlign: "center"
-            }}>
-              {/* Header */}
-              <div style={{ display: "inline-flex", padding: "6px 12px", background: "rgba(0, 168, 255, 0.12)", border: "1px solid rgba(0, 168, 255, 0.2)", borderRadius: 999, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.8, color: "#00a8ff", marginBottom: 16 }}>
-                ✨ Update Installed
-              </div>
-              <div style={{ fontSize: 22, fontWeight: 800, color: "#fff", marginBottom: 6 }}>
-                What's New in Orion
-              </div>
-              <div style={{ fontSize: 13, color: "var(--text3)", marginBottom: 28 }}>
-                Version {appVersion} — Google Cloud Integration
-              </div>
-
-              {/* Feature list */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 16, textAlign: "left", marginBottom: 32 }}>
-                
-                <div style={{ display: "flex", gap: 14 }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 34, borderRadius: 8, background: "rgba(0, 168, 255, 0.08)", border: "1px solid rgba(0, 168, 255, 0.15)", color: "#00a8ff", flexShrink: 0 }}>
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                      <circle cx="8.5" cy="7" r="4"/>
-                      <polyline points="17 11 19 13 23 9"/>
-                    </svg>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text)", marginBottom: 3 }}>
-                      Multi-Device Cloud Sync
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--text3)", lineHeight: 1.4 }}>
-                      Your watchlists, history, custom playlists, and system configurations are automatically synchronized across all your devices.
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", gap: 14 }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 34, borderRadius: 8, background: "rgba(0, 168, 255, 0.08)", border: "1px solid rgba(0, 168, 255, 0.15)", color: "#00a8ff", flexShrink: 0 }}>
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
-                    </svg>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text)", marginBottom: 3 }}>
-                      Google Drive Media Locker
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--text3)", lineHeight: 1.4 }}>
-                      Backup video downloads into a structured Movie/Series directory tree on Drive. Offload local copies to stream on-demand with Range Seek support.
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", gap: 14 }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 34, borderRadius: 8, background: "rgba(0, 168, 255, 0.08)", border: "1px solid rgba(0, 168, 255, 0.15)", color: "#00a8ff", flexShrink: 0 }}>
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="2" y="2" width="20" height="8" rx="2" ry="2"/>
-                      <rect x="2" y="14" width="20" height="8" rx="2" ry="2"/>
-                      <line x1="6" y1="6" x2="6.01" y2="6"/>
-                      <line x1="6" y1="18" x2="6.01" y2="18"/>
-                    </svg>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: "var(--text)", marginBottom: 3 }}>
-                      Storage Quota Indicators
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--text3)", lineHeight: 1.4 }}>
-                      Monitor your Google Drive quota via a high-end storage meter inside settings that warns in red when storage is near full.
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Actions */}
-              <div style={{ display: "flex", gap: 12, width: "100%" }}>
-                <button 
-                  className="btn btn-secondary" 
-                  onClick={dismissWhatsNew}
-                  style={{ flex: 1, padding: "12px 18px", borderRadius: 8, background: "var(--surface3)", border: "1px solid var(--border)", color: "var(--text)", fontWeight: 600 }}
-                >
-                  Skip for Now
-                </button>
-                <button 
-                  className="btn btn-primary" 
-                  onClick={enterMusicFromWhatsNew}
-                  style={{ flex: 1, padding: "12px 18px", borderRadius: 8, background: "var(--accent)", color: "#fff", border: "none", fontWeight: 600 }}
-                >
-                  Set Up Sync
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
         </div>
       </ErrorBoundary>
     </DesktopSyncProviders>

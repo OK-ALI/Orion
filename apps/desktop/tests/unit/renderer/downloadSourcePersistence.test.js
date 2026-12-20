@@ -23,12 +23,13 @@ describe.each(["movies", "tv"])("%s download source persistence", (kind) => {
     expect(shouldPersistPlayerSource(null)).toBe(true);
 
     const code = controller(kind);
-    expect(code).not.toContain("beginDownloadSourceScope(");
-    expect(code).not.toContain("restoreDownloadSource(");
-    expect(code).not.toContain("useDownloadSourceRecovery");
-    expect(code).toContain("if (shouldPersistPlayerSource(downloadTarget || downloadResolutionError) && storage.get(STORAGE_KEYS.PLAYER_SOURCE) !== normalized)");
+    expect(code).toContain("beginDownloadSourceScope(playerSource, downloadTarget ? downloadRecoveryRef.current : null, false)");
+    expect(code).toContain("restoreDownloadSource(downloadRecoveryRef.current, playerSource)");
+    expect(code).toContain("useDownloadSourceRecovery({");
+    expect(code).not.toContain("storage.set(STORAGE_KEYS.PLAYER_SOURCE");
+    expect(code).toContain("affinitySourceRef.current = next;");
     expect(code).not.toContain("viewModel.selectDownloadSource = selectDownloadSource");
     expect(code).not.toMatch(/setPlayerSource\(next\.sourceId\);\s*storage\.set\(STORAGE_KEYS\.PLAYER_SOURCE/);
-    expect(code).toMatch(/if \(downloadResolutionActive\) return false;[\s\S]*storage\.set\(STORAGE_KEYS\.PLAYER_SOURCE, next\)/);
+    expect(code).toMatch(/if \(downloadResolutionActive\) return false;[\s\S]*affinitySourceRef\.current = next/);
   });
 });

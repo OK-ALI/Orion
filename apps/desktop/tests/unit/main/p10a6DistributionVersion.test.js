@@ -11,24 +11,24 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
 }
 
-test("Orion v3.2.1 hotfix owns aligned Desktop and Mobile identities", () => {
+test("Desktop v4 qualification preserves root and published Mobile identity", () => {
   const desktopPackage = readJson(path.join(desktopRoot, "package.json"));
   const rootPackage = readJson(path.join(repoRoot, "package.json"));
   const packageLock = readJson(path.join(repoRoot, "package-lock.json"));
   const mobilePackage = readJson(path.join(repoRoot, "apps/mobile/package.json"));
   const mobileApp = readJson(path.join(repoRoot, "apps/mobile/app.json"));
 
-  assert.equal(desktopPackage.version, "3.2.1");
-  assert.equal(packageLock.packages["apps/desktop"].version, "3.2.1");
+  assert.equal(desktopPackage.version, "4.0.0");
+  assert.equal(packageLock.packages["apps/desktop"].version, "4.0.0");
 
   assert.equal(rootPackage.version, "3.2.1");
   assert.equal(packageLock.version, "3.2.1");
   assert.equal(packageLock.packages[""].version, "3.2.1");
 
-  assert.equal(mobilePackage.version, "3.2.1");
-  assert.equal(packageLock.packages["apps/mobile"].version, "3.2.1");
-  assert.equal(mobileApp.expo.version, "3.2.1");
-  assert.equal(mobileApp.expo.android.versionCode, 59);
+  assert.equal(mobilePackage.version, "4.0.0");
+  assert.equal(packageLock.packages["apps/mobile"].version, "4.0.0");
+  assert.equal(mobileApp.expo.version, "4.0.0");
+  assert.equal(mobileApp.expo.android.versionCode, 60);
   assert.equal(mobileApp.expo.runtimeVersion, "orion-mobile-native-r2");
 });
 

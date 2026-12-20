@@ -67,6 +67,39 @@ globalThis.addEventListener("message", (event) => {
   } catch {}
 });
 
+
+// AniLink's public event contract is accepted only from this wrapper's exact frame.
+function sanitizeAniLinkEvent(event) {
+  if (globalThis.location?.protocol !== 'orion-media:' || globalThis.location?.hostname !== 'player'
+    || globalThis.location?.pathname !== '/anilink' || event.origin !== 'https://anilink.cc') return null;
+  const frame = document.getElementById('orion-anime-frame');
+  if (!frame?.isConnected || event.source !== frame.contentWindow || document.querySelectorAll('#orion-anime-frame').length !== 1) return null;
+  let target, expected;
+  try { expected = new URL(globalThis.location.href).searchParams.get('src'); target = new URL(frame.src);
+    if (target.href !== expected || target.origin !== event.origin) return null;
+  } catch { return null; }
+  const identity = /^\/watch\/([1-9]\d*)\/([1-9]\d*)$/.exec(target.pathname);
+  const data = event.data, payload = data?.payload;
+  if (!identity || !data || typeof data !== 'object' || Array.isArray(data) || !payload || typeof payload !== 'object'
+    || Array.isArray(payload) || Object.keys(payload).length > 32 || !/^anilink-player:(play|pause|progress|ended|error)$/.test(data.type)) return null;
+  if (data.type === 'anilink-player:error') {
+    if (payload.anilistId !== undefined && (!Number.isSafeInteger(payload.anilistId) || String(payload.anilistId) !== identity[1])
+      || payload.episodeNumber !== undefined && (!Number.isSafeInteger(payload.episodeNumber) || String(payload.episodeNumber) !== identity[2])
+      || payload.variant !== undefined && payload.variant !== target.searchParams.get('variant')) return null;
+    // Provider text is untrusted and may contain URLs or private data. Relay a fixed code only.
+    return { event: 'error', errorCode: 'provider-unavailable', ownerUrl: globalThis.location.href, capturedAt: Date.now() };
+  }
+  if (!Number.isSafeInteger(payload.anilistId) || String(payload.anilistId) !== identity[1]
+    || !Number.isSafeInteger(payload.episodeNumber) || String(payload.episodeNumber) !== identity[2]
+    || payload.variant !== target.searchParams.get('variant') || !Number.isFinite(payload.position) || payload.position < 0
+    || !Number.isFinite(payload.duration) || payload.duration <= 0 || payload.position > payload.duration) return null;
+  return { event: data.type.slice(15), currentTime: payload.position, duration: payload.duration,
+    paused: data.type.endsWith(':pause') || data.type.endsWith(':ended'), buffering: false, ownerUrl: globalThis.location.href, capturedAt: Date.now() };
+}
+globalThis.addEventListener('message', event => {
+  try { const value = sanitizeAniLinkEvent(event); if (value) ipcRenderer.sendToHost('orion-player-event', value); } catch {}
+});
+
 const removeConservativeAdNodes = (root = document) => {
   const selectors = [
     // iframe-based ads

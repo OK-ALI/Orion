@@ -1,3 +1,5 @@
+import { ANIME_HANDOFF_NOT_READY, captureAnimeHandoff } from '../../anime/services/animeHandoff';
+import { AnimeHandoffNotice, AnimeIdentityStatus, AnimeSourceChoices, AnimeVariantControl } from '../../anime/components/AnimeSourceControls';
 import {
   useState,
   useEffect,
@@ -66,8 +68,13 @@ import {
   getRatingCountry,
 } from "../../../shared/utils/ageRating";
 
+import { canPrepareDownload } from "../../player/services/downloadSourceRecovery";
+import { getDesktopSourceDescription } from "../../player/sources/registry";
+
 export default function MoviePlayer({ model }) {
   const { d, ambientColor, blockedSession, displayPct, dubMode, handleFailoverNextSource, isUnreleased, item, m3u8Url, menuPos, movieDownload, onBack, onGoToDownloads, onOpenMiniPlayer, openDownloadFromPlayer, pipOpen, pipUrlRef, playerAccentColor, playerControlsVisible, playerFullscreen, playerSource, playerSubLang, playerWrapRef, playing, progressKey, progressLabel, resolveError, resolvedPlayerUrl, resolvedPlayerUrlRef, resolvingUrl, resolvingUrlRef, restricted, revealPlayerControls, saveProgress, selectPlayerSource, setDubMode, setInterceptedSubs, setM3u8Url, setMenuPos, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setShowBlockedModal, setShowDownload, setShowSourceMenu, setVoiceBoost, showFailoverPrompt, showSourceMenu, sourceRef, switchingToMiniPlayerRef, voiceBoost, webviewLoading, webviewRef } = model;
+  const getPlaybackUrl = model.getPlaybackUrl || getDesktopSourceUrl;
+  const downloadAllowed = canPrepareDownload(getSource(playerSource), "movie");
   const sourceHealthRecords = useCinemaSourceHealth("movie", showSourceMenu || playing);
   useEffect(() => {
     if (!playing || restricted || isUnreleased || pipOpen) return undefined;
@@ -122,7 +129,7 @@ export default function MoviePlayer({ model }) {
                 <span style={{ fontSize: 14, color: "var(--text2)" }}>
                   {resolvingUrl
                     ? "Looking up movie on AllManga…"
-                    : `Loading ${PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ?? "source"}…`}
+                    : `Loading ${getSource(playerSource)?.label ?? "source"}…`}
                 </span>
               </div>
             )}
@@ -145,7 +152,7 @@ export default function MoviePlayer({ model }) {
                 }}
               >
                 <span style={{ fontSize: 13, color: "var(--text2)" }}>
-                  Source taking too long to load.
+                  {playerSource === 'anilink' ? 'This source could not play the video.' : 'Source taking too long to load.'}
                 </span>
                 <button
                   className="btn btn-primary btn-sm"
@@ -230,6 +237,8 @@ export default function MoviePlayer({ model }) {
               </div>
             )}
 
+            <AnimeIdentityStatus anime={model.anime} selectSource={selectPlayerSource} />
+            <AnimeHandoffNotice error={resolveError} dismiss={() => setResolveError('')} />
             <webview
               ref={webviewRef}
               src={
@@ -237,7 +246,7 @@ export default function MoviePlayer({ model }) {
                   ? "about:blank"
                   : sourceIsAsync(playerSource)
                     ? resolvedPlayerUrl || "about:blank"
-                    : getDesktopSourceUrl(
+                    : getPlaybackUrl(
                         playerSource,
                         "movie",
                         { tmdbId: item.id, imdbId: d.imdb_id },
@@ -289,14 +298,15 @@ export default function MoviePlayer({ model }) {
                   title="Change source"
                 >
                   <SourceIcon />
-                  {PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ??
+                  {getSource(playerSource)?.label ??
                     "Source"}
                 </button>
               </div>
 
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 {/* Sub/Dub toggle, only for async (AllManga) sources */}
-                {sourceIsAsync(playerSource) && (
+                <AnimeVariantControl anime={model.anime} />
+                    {sourceIsAsync(playerSource) && (
                   <button
                     className="player-overlay-btn"
                     onClick={() => {
@@ -359,10 +369,10 @@ export default function MoviePlayer({ model }) {
                     webviewLoading ||
                     !!(sourceIsAsync(playerSource) && !resolvedPlayerUrl)
                   }
-                  onClick={() => {
+                  onClick={async () => {
                     const url = sourceIsAsync(playerSource)
                       ? resolvedPlayerUrl
-                      : getDesktopSourceUrl(
+                      : getPlaybackUrl(
                           playerSource,
                           "movie",
                           { tmdbId: item.id, imdbId: d.imdb_id },
@@ -373,9 +383,13 @@ export default function MoviePlayer({ model }) {
                           playerSubLang,
                         );
                     if (!url) return;
+                    const requiresAnimeHandoff = model.anime?.active && playerSource === 'aniembed';
+                    const handoff = requiresAnimeHandoff ? await captureAnimeHandoff(url, webviewRef.current, window.electron) : null;
+                    if (requiresAnimeHandoff && !handoff) { setResolveError(ANIME_HANDOFF_NOT_READY); return; }
                     switchingToMiniPlayerRef.current = true;
                     onOpenMiniPlayer?.({
-                      url,
+                      url: handoff?.url || url,
+                      ...(handoff ? { playbackState: handoff.playbackState, sourceId: playerSource } : {}),
                       title: item.title,
                       mediaType: "movie",
                       mediaId: item.id,
@@ -400,7 +414,7 @@ export default function MoviePlayer({ model }) {
                     }
                     const url = sourceIsAsync(playerSource)
                       ? resolvedPlayerUrl
-                      : getDesktopSourceUrl(
+                      : getPlaybackUrl(
                           playerSource,
                           "movie",
                           { tmdbId: item.id, imdbId: d.imdb_id },
@@ -441,6 +455,7 @@ export default function MoviePlayer({ model }) {
                 {/* Download button */}
                 <button
                   className="player-overlay-btn"
+                  disabled={!movieDownload && !downloadAllowed}
                   onClick={() =>
                     movieDownload
                       ? onGoToDownloads?.(movieDownload.id)
@@ -451,7 +466,7 @@ export default function MoviePlayer({ model }) {
                       ? movieDownload.status === "downloading"
                         ? "Downloading… - view in Downloads"
                         : "Already downloaded - view in Downloads"
-                      : "Download"
+                      : downloadAllowed ? "Download" : "Streaming only"
                   }
                 >
                   {movieDownload ? (
@@ -485,11 +500,12 @@ export default function MoviePlayer({ model }) {
             </div>
             {showSourceMenu && menuPos && (
               <div
-                className="source-dropdown source-dropdown--fixed"
-                style={{ top: menuPos.top, left: menuPos.left }}
+                className={"source-dropdown source-dropdown--fixed" + (model.isAnime ? " source-dropdown--anime" : "")}
+                style={model.isAnime ? { '--anime-menu-top': menuPos.top + 'px', '--anime-menu-left': menuPos.left + 'px' } : { top: menuPos.top, left: menuPos.left }}
                 onClick={(e) => e.stopPropagation()}
               >
-                {PLAYER_SOURCES.filter((src) => src.media?.movie && !src.animeOnly).map((src) => {
+                {model.isAnime && <AnimeSourceChoices anime={model.anime} sourceId={playerSource} selectSource={selectPlayerSource} close={() => setShowSourceMenu(false)} />}
+                    {PLAYER_SOURCES.filter((src) => src.media?.movie && !src.animeOnly).map((src) => {
                   src = getSource(src.id);
                   const runtime = describeCinemaSourceHealth(sourceHealthRecords.get(src.id));
                   return (
@@ -519,7 +535,7 @@ export default function MoviePlayer({ model }) {
                   >
                     <span className="source-dropdown__identity">
                       <strong>{src.label}</strong>
-                      <small>{src.routingMode === "manual-only" && src.availability !== "ready" ? "Try anyway" : src.availability === "ready" ? "Ready" : src.availability === "temporarily-unavailable" ? "Temporarily unavailable" : "Having trouble"}</small>
+                      <small>{getDesktopSourceDescription(src)}</small>
                     </span>
                     <span className={`source-dropdown__health source-dropdown__health--${runtime.tone}`}>{runtime.label}</span>
                   </button>

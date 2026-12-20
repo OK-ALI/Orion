@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CloseIcon, DownloadIcon, SettingsIcon, SubtitlesIcon } from "./common/Icons";
+import { CloseIcon, DownloadIcon, SettingsIcon, SourceIcon, SubtitlesIcon } from "./common/Icons";
 import { storage, STORAGE_KEYS, secureStorage } from "../services/settingsStore";
 import { LANG_LABEL } from "../shared/utils/subtitles";
-import { candidateReadinessTitle, preferredDownloadCandidate } from "../features/downloads/services/downloadCandidatePreference";
-import { getEffectivePlayerSources } from "../features/player/sources/registry";
+import { preferredDownloadCandidate } from "../features/downloads/services/downloadCandidatePreference";
+import { getDesktopDownloadSources, getEffectivePlayerSources } from "../features/player/sources/registry";
+import "../styles/components/download-flow.css";
 
 const QUALITY_OPTIONS = [
   ["best", "Best available"],
@@ -48,6 +49,11 @@ function readinessDetail(diagnostic) {
 
 export default function DownloadModal({
   onClose,
+  preparing = false,
+  preparationError = "",
+  onPrepareSource,
+  preparationSourceId = null,
+  currentPlaybackSourceId,
   captureSessionId,
   m3u8Url,
   m3u8Context,
@@ -65,6 +71,14 @@ export default function DownloadModal({
   expectedDurationSeconds,
   expectedDurationConfidence = "exact",
 }) {
+  const [step, setStep] = useState("options");
+  const [sourceChoice, setSourceChoice] = useState("");
+  const [subtitleChoice, setSubtitleChoice] = useState(() => storage.get(STORAGE_KEYS.SUBTITLE_ENABLED) === false ? "none" : "auto");
+  const startInFlightRef = useRef(false);
+  const preparationRequestRef = useRef(null);
+  const [recoverySourceId, setRecoverySourceId] = useState("");
+  const downloadSources = getDesktopDownloadSources(mediaType);
+  const eligibleCandidate = candidate => downloadSources.some(source => source.id === candidate.sourceId);
   const [candidates, setCandidates] = useState([]);
   const [candidateId, setCandidateId] = useState(preferredCandidateId || m3u8Context?.candidateId || m3u8Context?.id || "");
   const [quality, setQuality] = useState(() => storage.get(STORAGE_KEYS.DOWNLOAD_QUALITY) || "best");
@@ -74,7 +88,7 @@ export default function DownloadModal({
   const [installProgress, setInstallProgress] = useState(null);
   const [advanced, setAdvanced] = useState(false);
   const [availableSubtitles, setAvailableSubtitles] = useState(subtitles);
-  const [selectedSubs, setSelectedSubs] = useState(() => new Set(subtitles.map((_, index) => index)));
+  const [selectedSubs, setSelectedSubs] = useState(() => new Set(subtitles.slice(0, 2).map((_, index) => index)));
   const [subtitleStatus, setSubtitleStatus] = useState("");
   const [subtitleState, setSubtitleState] = useState(subtitles.length ? "ready" : "idle");
   const [preferredSubtitleKey, setPreferredSubtitleKey] = useState("");
@@ -85,15 +99,42 @@ export default function DownloadModal({
   const [readiness, setReadiness] = useState({ candidateId: "", sessionId: "", status: "idle", error: "", diagnostic: null });
   const [readinessRetry, setReadinessRetry] = useState(0);
   const manualCandidateSelectionRef = useRef(false);
+  const preferredCandidateRef = useRef(preferredCandidateId);
+  const verifiedAutoSelectionRef = useRef(null);
+  const matchingCandidatesRef = useRef([]);
+  useEffect(() => { verifiedAutoSelectionRef.current = null; }, [captureSessionId]);
+  useEffect(() => { preferredCandidateRef.current = preferredCandidateId; }, [preferredCandidateId]);
 
-  const recommendedCandidate = useMemo(
-    () => preferredDownloadCandidate(candidates),
-    [candidates],
+  // Follow only recovery from a Detail request this dialog actually started.
+  // A pre-existing capture or a live Player must never override a new choice.
+  useEffect(() => {
+    const request = preparationRequestRef.current;
+    if (!request?.sourceId || !preparationSourceId) return;
+    if (preparing && preparationSourceId === request.sourceId) request.started = true;
+    if (request.started && preparationSourceId !== request.sourceId
+      && getDesktopDownloadSources(mediaType).some(source => source.id === preparationSourceId)) {
+      setRecoverySourceId(preparationSourceId);
+    }
+  }, [preparationSourceId, preparing, mediaType]);
+  const candidateSourceId = recoverySourceId || sourceChoice;
+  const sourceLabel = id => getEffectivePlayerSources().find(source => source.id === id)?.label || id;
+  const recoveryNotice = recoverySourceId
+    ? sourceLabel(sourceChoice) + " could not be prepared. Orion recovered with " + sourceLabel(recoverySourceId) + "." : "";
+  const matchingCandidates = useMemo(
+    () => candidates.filter(candidate => !candidateSourceId || candidate.sourceId === candidateSourceId),
+    [candidates, candidateSourceId],
   );
-  const selectedCandidate = useMemo(
-    () => candidates.find((item) => item.id === candidateId) || recommendedCandidate || null,
-    [candidates, candidateId, recommendedCandidate],
-  );
+  const recommendedCandidate = useMemo(() => preferredDownloadCandidate(matchingCandidates), [matchingCandidates]);
+  // Detail's native-verified result outranks URL heuristics until the user chooses another capture.
+  const verifiedCandidate = !manualCandidateSelectionRef.current
+    ? matchingCandidates.find(item => item.id === preferredCandidateId) : null;
+  matchingCandidatesRef.current = matchingCandidates;
+  const autoSelection = verifiedAutoSelectionRef.current;
+  const autoVerifiedCandidate = !manualCandidateSelectionRef.current && autoSelection?.sessionId === captureSessionId
+    ? matchingCandidates.find(item => item.id === autoSelection.candidateId) : null;
+  const selectedCandidate = verifiedCandidate || autoVerifiedCandidate || matchingCandidates.find(item => item.id === candidateId) || recommendedCandidate || null;
+  const waitingForCapture = !preparing && !preparationError && !onPrepareSource && !selectedCandidate;
+  const playbackSourceMismatch = !onPrepareSource && currentPlaybackSourceId && sourceChoice && sourceChoice !== currentPlaybackSourceId;
   const selectedSourceLabel = getEffectivePlayerSources().find((source) => source.id === selectedCandidate?.sourceId)?.label
     || selectedCandidate?.sourceId || "Unknown source";
   const selectedReadiness = readiness.candidateId === selectedCandidate?.id && readiness.sessionId === captureSessionId
@@ -101,23 +142,56 @@ export default function DownloadModal({
 
   useEffect(() => {
     const id = selectedCandidate?.id;
-    if (!id || !captureSessionId) {
+    if (!id || !captureSessionId || preparing) {
       setReadiness({ candidateId: "", sessionId: "", status: "idle", error: "", diagnostic: null });
       return undefined;
     }
     let disposed = false;
     setReadiness({ candidateId: id, sessionId: captureSessionId, status: "checking", error: "", diagnostic: null });
-    Promise.resolve(window.electron?.preflightStream?.(id))
-      .then((result) => {
-        if (disposed) return;
-        setReadiness({
-          candidateId: id,
-          sessionId: captureSessionId,
-          status: result?.ok && result?.verified === true ? "ready" : "failed",
-          error: result?.error || "Orion could not verify media bytes from this source.",
-          diagnostic: result?.diagnostic || null,
-        });
-      })
+    const publish = (candidateId, result) => setReadiness({
+      candidateId, sessionId: captureSessionId,
+      status: result?.ok && result?.verified === true ? "ready" : "failed",
+      error: result?.error || "Orion could not verify media bytes from this source.",
+      diagnostic: result?.diagnostic || null,
+    });
+    const verify = async () => {
+      const handoff = verifiedAutoSelectionRef.current;
+      let result;
+      if (handoff?.sessionId === captureSessionId && handoff.candidateId === id && handoff.result) {
+        result = handoff.result;
+        handoff.result = null; // Consume the completed check once, without checking it again on selection.
+      } else result = await window.electron?.preflightStream?.(id);
+      if (disposed) return;
+      const liveAutomatic = !onPrepareSource && !preferredCandidateId && !manualCandidateSelectionRef.current
+        && downloadSources.some(source => source.id === selectedCandidate.sourceId && !source.animeOnly);
+      const upgradeHls = liveAutomatic && selectedCandidate.kind === "hls"
+        && (result?.code === "no_audio" || (result?.ok && result?.verified === true && result.isMaster === false));
+      const recoverFailedCapture = liveAutomatic && result?.ok === false && result?.code !== "no_audio";
+      if (upgradeHls || recoverFailedCapture) {
+        // Verify bounded same-provider alternatives after failure; HLS audio upgrades still require a master.
+        // Native admission remains authoritative. Do not replace a manual choice or change the live provider.
+        const alternatives = matchingCandidatesRef.current.filter(candidate => candidate.id !== id
+          && candidate.sessionId === captureSessionId && candidate.sourceId === selectedCandidate.sourceId && (!upgradeHls || candidate.kind === "hls")).slice(0, 4);
+        for (const candidate of alternatives) {
+          if (disposed || manualCandidateSelectionRef.current) return;
+          let checked;
+          try { checked = await window.electron?.preflightStream?.(candidate.id); } catch { continue; }
+          if (disposed || manualCandidateSelectionRef.current) return;
+          if (!checked?.ok || checked.verified !== true || (upgradeHls && checked.isMaster !== true)) continue;
+          verifiedAutoSelectionRef.current = { sessionId: captureSessionId, candidateId: candidate.id, result: checked };
+          setCandidateId(candidate.id);
+          publish(candidate.id, checked);
+          return;
+        }
+      }
+      // Keep a verified live selection when passive capture adds a higher-ranked stream.
+      if (!disposed && !onPrepareSource && !manualCandidateSelectionRef.current
+        && result?.ok && result.verified === true) {
+        verifiedAutoSelectionRef.current = { sessionId: captureSessionId, candidateId: id };
+      }
+      if (!disposed) publish(id, result);
+    };
+    void verify()
       .catch(() => {
         if (!disposed) setReadiness({
           candidateId: id, sessionId: captureSessionId, status: "failed",
@@ -125,13 +199,17 @@ export default function DownloadModal({
         });
       });
     return () => { disposed = true; };
-  }, [captureSessionId, selectedCandidate?.id, readinessRetry]);
+  }, [captureSessionId, selectedCandidate?.id, readinessRetry, preparing]);
 
   const syncCandidateSelection = (next) => {
     setCandidateId((current) => {
       const currentStillExists = next.some((item) => item.id === current);
       if (manualCandidateSelectionRef.current && currentStillExists) return current;
-      if (preferredCandidateId && next.some((item) => item.id === preferredCandidateId)) return preferredCandidateId;
+      // The long-lived capture refresh must read the latest verified result, not its initial closure.
+      const preferredId = preferredCandidateRef.current;
+      if (preferredId && next.some((item) => item.id === preferredId)) return preferredId;
+      const automatic = verifiedAutoSelectionRef.current;
+      if (automatic?.sessionId === captureSessionId && next.some(item => item.id === automatic.candidateId)) return automatic.candidateId;
       return preferredDownloadCandidate(next)?.id || (currentStillExists ? current : "");
     });
   };
@@ -142,7 +220,8 @@ export default function DownloadModal({
       captureSessionId ? window.electron.listStreamCandidates?.({ sessionId: captureSessionId }) || [] : [],
       window.electron.getDownloaderStatus(),
     ]);
-    const next = Array.isArray(streams) ? streams : [];
+    const next = Array.isArray(streams)
+      ? streams.filter(eligibleCandidate) : [];
     setCandidates(next);
     syncCandidateSelection(next);
     setToolStatus(status);
@@ -163,7 +242,8 @@ export default function DownloadModal({
       const streams = await window.electron?.listStreamCandidates?.({
         sessionId: captureSessionId,
       });
-      const next = Array.isArray(streams) ? streams : [];
+      const next = Array.isArray(streams)
+      ? streams.filter(eligibleCandidate) : [];
       setCandidates(next);
       syncCandidateSelection(next);
       setDetectingSeconds(Math.floor((Date.now() - startedAt) / 1000));
@@ -190,6 +270,12 @@ export default function DownloadModal({
 
   useEffect(() => {
     let mounted = true;
+    const providerLabel = subtitleChoice === "wyzie" ? "Wyzie" : "SubDL";
+    if (subtitleChoice === "none") {
+      setSubtitleState("disabled");
+      setSubtitleStatus("");
+      return () => { mounted = false; };
+    }
     const enabled =
       storage.get(STORAGE_KEYS.SUBTITLE_ENABLED) !== 0 &&
       storage.get(STORAGE_KEYS.SUBTITLE_ENABLED) !== "0";
@@ -216,9 +302,11 @@ export default function DownloadModal({
         wyzie: Boolean(String(wyzieApiKey || "").trim()),
       };
       setSubtitleProviders(providers);
-      if (!providers.subdl && !providers.wyzie) {
+      if ((subtitleChoice === "auto" && !providers.subdl && !providers.wyzie)
+        || (subtitleChoice !== "auto" && !providers[subtitleChoice])) {
         setSubtitleState("setup");
-        setSubtitleStatus("Connect SubDL or Wyzie to search for downloadable subtitles.");
+        setSubtitleStatus(subtitleChoice === "auto" ? "Connect SubDL or Wyzie to search for downloadable subtitles."
+          : "Connect " + providerLabel + " in Subtitle settings to search for downloadable subtitles.");
         return;
       }
       const result = await window.electron.searchSubtitles({
@@ -229,33 +317,41 @@ export default function DownloadModal({
         languages: preferredLanguage,
         subdlApiKey: subdlApiKey || "",
         wyzieApiKey: wyzieApiKey || "",
+        ...(subtitleChoice === "auto" ? {} : { provider: subtitleChoice }),
       });
       if (!mounted) return;
-      if (!result?.ok || !result.results?.length) {
+      const results = (Array.isArray(result?.results) ? result.results : []).filter(subtitle =>
+        subtitleChoice === "auto" || subtitleSource(subtitle).toLowerCase() === subtitleChoice);
+      if (!result?.ok || !results.length) {
+        setAvailableSubtitles(subtitles);
         setSubtitleState("error");
-        setSubtitleStatus(result?.error || "No automatic subtitles found.");
+        setSubtitleStatus(subtitleChoice === "auto" ? result?.error || "No automatic subtitles found."
+          : "No " + providerLabel + " subtitles found for this title.");
         return;
       }
       const combined = [...subtitles];
-      for (const subtitle of result.results.slice(0, 6)) {
+      for (const subtitle of results.slice(0, 6)) {
         const key = subtitle.file_id || subtitle.direct_url || subtitle.url;
         if (!combined.some((item) => (item.file_id || item.direct_url || item.url) === key)) {
           combined.push(subtitle);
         }
       }
       setAvailableSubtitles(combined);
-      const preferredKey = subtitleKey(result.results[0], 0);
+      const preferredKey = subtitleKey(results[0], 0);
       setPreferredSubtitleKey(preferredKey);
       setSelectedSubs((current) => {
         const next = new Set(current);
         const preferredIndex = combined.findIndex(
           (item, index) => subtitleKey(item, index) === preferredKey,
         );
-        if (preferredIndex >= 0) next.add(preferredIndex);
+        if (preferredIndex >= 0) {
+          const preferred = [preferredIndex, ...next].slice(0, 2);
+          return new Set(preferred);
+        }
         return next;
       });
       setSubtitleState("ready");
-      setSubtitleStatus(`${result.results.length} subtitle option${result.results.length === 1 ? "" : "s"} found. The preferred match is selected.`);
+      setSubtitleStatus(results.length + " subtitle option" + (results.length === 1 ? "" : "s") + " found. The preferred match is selected.");
     }).catch((searchError) => {
       if (mounted) {
         setSubtitleState("error");
@@ -263,7 +359,24 @@ export default function DownloadModal({
       }
     });
     return () => { mounted = false; };
-  }, [tmdbId, mediaType, season, episode, subtitles]);
+  }, [tmdbId, mediaType, season, episode, subtitles, subtitleChoice]);
+
+  const visibleSubtitles = availableSubtitles.map((subtitle, index) => ({ subtitle, index }))
+    .filter(({ subtitle }) => subtitleChoice === "auto" || subtitleSource(subtitle).toLowerCase() === subtitleChoice);
+  const chosenSubtitles = subtitleChoice === "none" ? [] : visibleSubtitles
+    .filter(({ index }) => selectedSubs.has(index)).slice(0, 2).map(({ subtitle }) => subtitle);
+  const ready = selectedCandidate && selectedReadiness.status === "ready" && !preparing && !preparationError;
+  useEffect(() => { if (step === "prepare" && ready) setStep("ready"); }, [step, ready]);
+  const continueOptions = () => { setError(""); setStep(ready ? "ready" : "prepare"); };
+  const prepare = () => {
+    if (ready) { setStep("ready"); return; }
+    if (!preparing && selectedCandidate) setReadinessRetry(value => value + 1);
+    else if (!preparing && onPrepareSource) {
+      preparationRequestRef.current = { sourceId: sourceChoice, started: false };
+      setRecoverySourceId("");
+      onPrepareSource(sourceChoice || undefined);
+    }
+  };
 
   const installTools = async () => {
     setInstalling(true);
@@ -295,6 +408,7 @@ export default function DownloadModal({
   };
 
   const start = async () => {
+    if (startInFlightRef.current || busy || installing) return;
     if (!downloadPath) {
       setError("Choose a download folder first.");
       return;
@@ -311,8 +425,10 @@ export default function DownloadModal({
       setError("This source has not passed the media-byte check. Choose another captured source or retry the check.");
       return;
     }
+    startInFlightRef.current = true;
     setBusy(true);
     setError("");
+    try {
     let preflight = null;
     if (selectedCandidate) {
       preflight = await window.electron.preflightStream(selectedCandidate.id);
@@ -345,7 +461,7 @@ export default function DownloadModal({
       concurrency: storage.get(STORAGE_KEYS.DOWNLOAD_CONCURRENCY) || 2,
       fragmentConcurrency: storage.get(STORAGE_KEYS.DOWNLOAD_FRAGMENT_CONCURRENCY) || 6,
       downloadStrategy: preflight?.strategy || "auto",
-      subtitles: availableSubtitles.filter((_, index) => selectedSubs.has(index)),
+      subtitles: chosenSubtitles,
       downloaderEngine: "auto",
     });
     setBusy(false);
@@ -374,6 +490,12 @@ export default function DownloadModal({
       qualityPreset: quality,
     });
     onClose();
+    } catch {
+      setError("Orion could not start this download. Try again.");
+    } finally {
+      startInFlightRef.current = false;
+      setBusy(false);
+    }
   };
 
   return (
@@ -385,44 +507,61 @@ export default function DownloadModal({
           <div><h2 id="download-title">Download</h2><p>{mediaName}</p></div>
         </div>
 
-        <div className={`download-readiness ${selectedCandidate && selectedReadiness.status === "ready" ? "ready" : selectedReadiness.status === "failed" ? "failed" : "waiting"}`} role="status">
-          <strong>{selectedCandidate
-            ? selectedReadiness.status === "ready"
-              ? candidateReadinessTitle(selectedCandidate, recommendedCandidate?.id)
-              : selectedReadiness.status === "failed"
-                ? "Captured source could not be verified"
-                : "Checking captured stream"
-            : detectingSeconds >= 10 ? "Still detecting playback" : "Detecting a downloadable stream"}</strong>
-          <span>{selectedCandidate
-            ? selectedReadiness.status === "failed"
-              ? selectedReadiness.error
-              : `${selectedSourceLabel} · ${selectedCandidate.host} · ${selectedCandidate.rankReason}`
-            : detectingSeconds >= 30
-              ? "No downloadable response was found. This source may be browser-only, DRM protected, or still loading."
-              : `Keep the video playing while Orion watches its media requests${detectingSeconds ? ` · ${detectingSeconds}s` : ""}.`}</span>
-          {selectedCandidate && selectedReadiness.status === "failed" && selectedReadiness.diagnostic && (
-            <span>{readinessDetail(selectedReadiness.diagnostic)}</span>
-          )}
-          {!selectedCandidate && (
-            <button type="button" className="download-detect-refresh" onClick={refresh}>
-              Refresh detection
-            </button>
-          )}
-          {selectedCandidate && selectedReadiness.status === "failed" && (
-            <button type="button" className="download-detect-refresh" onClick={() => setReadinessRetry((value) => value + 1)}>
-              Retry media check
-            </button>
-          )}
-        </div>
+        <ol className="download-step-rail" aria-label="Download steps">
+          {["options", "prepare", "ready"].map((value, index) => <li key={value} aria-current={step === value ? "step" : undefined}>
+            <span>{index + 1}</span>{value.toUpperCase()}
+          </li>)}
+        </ol>
+        {step === "options" && <section className="download-options" aria-label="Download options">
+          <div className="download-provider-field">
+          <label className="download-field"><span>Provider</span>
+            <select value={sourceChoice} onChange={event => {
+              preparationRequestRef.current = null;
+              setRecoverySourceId(""); setSourceChoice(event.target.value); setError("");
+            }}>
+              <option value="">Auto</option>
+              {downloadSources.map(source => <option key={source.id} value={source.id}>{source.label}</option>)}
+            </select>
+          </label>
+          {!onPrepareSource && currentPlaybackSourceId && <div className="download-playing-source" aria-label="Current playback source">
+            <SourceIcon size={14} /><span>Playing on <strong>{sourceLabel(currentPlaybackSourceId)}</strong></span>
+          </div>}
+          </div>
+          <label className="download-field"><span>Subtitles</span>
+            <select value={subtitleChoice} onChange={event => setSubtitleChoice(event.target.value)}>
+              <option value="auto">Automatic</option><option value="subdl">SubDL</option>
+              <option value="wyzie">Wyzie</option><option value="none">None</option>
+            </select>
+          </label>
+        </section>}
+        {step !== "options" && <div className={`download-readiness ${ready ? "ready" : selectedReadiness.status === "failed" || preparationError ? "failed" : "waiting"}`} role="status">
+          <strong>{ready ? "Ready ✓" : preparationError || selectedReadiness.status === "failed" ? "Not available" : waitingForCapture ? "Waiting for downloadable video" : "Preparing source"}</strong>
+          <span>{ready ? recoveryNotice || selectedSourceLabel : preparationError || (selectedReadiness.status === "failed" ? selectedReadiness.error || "This source could not be prepared. Try again or choose another provider." : waitingForCapture ?
+            playbackSourceMismatch ? `Playing on ${sourceLabel(currentPlaybackSourceId)}. Choose ${sourceLabel(sourceChoice)} in Player first, then reopen Download.` :
+            `Orion has not captured a downloadable video${candidateSourceId ? " from " + sourceLabel(candidateSourceId) : ""} yet.` :
+            "Orion will check this source and return here automatically when it is ready.")}</span>
+          {!ready && !preparing && <button type="button" className="download-detect-refresh" onClick={() => {
+            if (selectedCandidate) setReadinessRetry(value => value + 1);
+            else if (onPrepareSource) prepare();
+            else refresh();
+          }}>Try again</button>}
+          {!ready && !onPrepareSource && !selectedCandidate && <span>Choose a playback source in Player, then reopen Download.</span>}
+        </div>}
+        {step === "ready" && <dl className="download-ready-summary">
+          <div><dt>Provider</dt><dd>{selectedSourceLabel}</dd></div>
+          <div><dt>Subtitles</dt><dd>{subtitleChoice === "none" ? "None" : subtitleState === "searching" ? "Checking…" : chosenSubtitles.length ? `${chosenSubtitles.length} selected` : "Unavailable"}</dd></div>
+          <div><dt>Quality</dt><dd>{QUALITY_OPTIONS.find(([value]) => value === quality)?.[1]}</dd></div>
+          <div><dt>Save to</dt><dd>{downloadPath}</dd></div>
+        </dl>}
 
-        {candidates.length > 1 && (
+        {step !== "options" && matchingCandidates.length > 1 && (
           <div className="download-field">
             <button className="download-advanced-toggle" onClick={() => setAdvanced((value) => !value)}>
-              {advanced ? "Hide" : "Choose"} captured source ({candidates.length})
+              {advanced ? "Hide" : "Choose"} captured source ({matchingCandidates.length})
             </button>
             {advanced && (
               <select value={selectedCandidate?.id || ""} onChange={(event) => { manualCandidateSelectionRef.current = true; setCandidateId(event.target.value); }}>
-                {candidates.map((candidate, index) => (
+                {matchingCandidates.map((candidate, index) => (
                   <option key={candidate.id} value={candidate.id}>#{index + 1} {getEffectivePlayerSources().find((source) => source.id === candidate.sourceId)?.label || candidate.sourceId || "Source"} · {candidate.host} — {candidate.rankReason}{candidate.id === recommendedCandidate?.id ? " (Recommended)" : ""}</option>
                 ))}
               </select>
@@ -430,27 +569,27 @@ export default function DownloadModal({
           </div>
         )}
 
-        <div className="download-form-grid">
+        <div className="download-form-grid" hidden={step !== "options"}>
           <label className="download-field"><span>Quality</span><select value={quality} onChange={(event) => setQuality(event.target.value)}>{QUALITY_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <div className="download-field"><span>Destination</span><button className="download-path-button" onClick={chooseFolder} title={downloadPath}>{downloadPath || "Choose folder…"}</button></div>
         </div>
 
-        {(availableSubtitles.length > 0 || subtitleStatus) && (
+        {step === "ready" && subtitleChoice !== "none" && (availableSubtitles.length > 0 || subtitleStatus) && (
           <section className="download-subtitles" aria-labelledby="download-subtitles-title">
             <div className="download-subtitles-header">
               <span className="download-subtitles-icon"><SubtitlesIcon size={17} /></span>
               <div>
                 <div className="download-subtitles-title-row">
                   <strong id="download-subtitles-title">Subtitles</strong>
-                  {selectedSubs.size > 0 && <span className="download-subtitles-count">{selectedSubs.size} selected</span>}
+                  {chosenSubtitles.length > 0 && <span className="download-subtitles-count">{chosenSubtitles.length} selected · Choose up to 2</span>}
                   {subtitleProviders.subdl && <span className="download-subtitles-provider subdl">SubDL</span>}
                   {subtitleProviders.wyzie && <span className="download-subtitles-provider wyzie">Wyzie</span>}
                 </div>
                 <span>Saved beside the video as playable sidecar files.</span>
               </div>
-              {availableSubtitles.length > 0 && (
+              {visibleSubtitles.length > 0 && (
                 <div className="download-subtitles-actions" aria-label="Subtitle selection controls">
-                  <button type="button" onClick={() => setSelectedSubs(new Set(availableSubtitles.map((_, index) => index)))} disabled={selectedSubs.size === availableSubtitles.length}>All</button>
+                  <button type="button" onClick={() => setSelectedSubs(new Set(visibleSubtitles.slice(0, 2).map(({ index }) => index)))} disabled={chosenSubtitles.length === Math.min(2, visibleSubtitles.length)}>Preferred</button>
                   <button type="button" onClick={() => setSelectedSubs(new Set())} disabled={selectedSubs.size === 0}>None</button>
                 </div>
               )}
@@ -472,16 +611,16 @@ export default function DownloadModal({
                   <li><span>Wyzie</span> Redeem or create a key, then copy the <code>wyzie-…</code> value.</li>
                 </ol>
                 <div>
-                  <button type="button" onClick={() => window.electron?.openExternal("https://subdl.com/settings")}>Get SubDL key ↗</button>
-                  <button type="button" onClick={() => window.electron?.openExternal("https://store.wyzie.io/redeem")}>Get Wyzie key ↗</button>
+                  <button type="button" onClick={() => window.electron?.openExternal("https://subdl.com/settings")}>Get SubDL API key ↗</button>
+                  <button type="button" onClick={() => window.electron?.openExternal("https://store.wyzie.io/redeem")}>Get Wyzie API key ↗</button>
                   <button type="button" className="primary" onClick={() => onOpenSettings?.("subtitles")}>Configure in Settings</button>
                 </div>
               </div>
             )}
 
-            {subtitleState !== "setup" && availableSubtitles.length > 0 ? (
+            {subtitleState !== "setup" && visibleSubtitles.length > 0 ? (
               <div className="download-subtitles-list">
-                {availableSubtitles.map((subtitle, index) => {
+                {visibleSubtitles.map(({ subtitle, index }) => {
                   const language = subtitleLanguage(subtitle);
                   const source = subtitleSource(subtitle);
                   const selected = selectedSubs.has(index);
@@ -490,6 +629,7 @@ export default function DownloadModal({
                   return (
                     <label className={`download-subtitle-option ${selected ? "selected" : ""}`} key={`${subtitleKey(subtitle, index)}-${index}`}>
                       <input
+                        disabled={!selected && chosenSubtitles.length >= 2}
                         type="checkbox"
                         checked={selected}
                         onChange={() => setSelectedSubs((current) => {
@@ -533,9 +673,12 @@ export default function DownloadModal({
 
         <div className="download-dialog-actions">
           <button className="btn btn-ghost" onClick={() => onOpenSettings?.("downloads")}>Settings</button>
-          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={toolStatus?.exists ? start : installTools} disabled={busy || installing || (toolStatus?.exists && selectedReadiness.status !== "ready")}>
-            {installing ? "Installing…" : busy ? "Checking stream…" : toolStatus?.exists ? "Start download" : "Install downloader"}
+          <button className="btn btn-secondary" disabled={busy || installing} onClick={step === "options" ? onClose : () => { setError(""); setStep("options"); }}>{step === "options" ? "Cancel" : "Back"}</button>
+          <button className="btn btn-primary" onClick={step === "options" ? continueOptions : step === "prepare" ? prepare : toolStatus?.exists ? start : installTools}
+            disabled={busy || installing || !downloadPath || (mediaType === "tv" && (!season || !episode)) ||
+              (step === "ready" && (!ready || (subtitleChoice !== "none" && subtitleState === "searching"))) ||
+              (step === "prepare" && (preparing || (selectedCandidate && selectedReadiness.status === "checking") || (!selectedCandidate && !onPrepareSource)))}>
+            {installing ? "Installing…" : busy ? "Starting…" : step === "options" ? "Continue" : step === "prepare" ? preparing ? "Preparing…" : "Prepare" : toolStatus?.exists ? "Start Download" : "Install downloader"}
           </button>
         </div>
       </div>

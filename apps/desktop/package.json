@@ -1,6 +1,6 @@
 {
   "name": "@orion/desktop",
-  "version": "3.2.1",
+  "version": "4.0.0",
   "description": "Orion Desktop — Electron + React app",
   "author": "Orion",
   "license": "GPL-3.0",
@@ -36,6 +36,7 @@
     "@orion/shared": "*",
     "@peculiar/x509": "^2.0.0",
     "@react-three/fiber": "^9.4.0",
+    "@xmldom/xmldom": "0.9.12",
     "bonjour-service": "^1.4.4",
     "chokidar": "^5.0.0",
     "gsap": "^3.15.0",

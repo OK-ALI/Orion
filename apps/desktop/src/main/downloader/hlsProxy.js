@@ -42,9 +42,7 @@ function buildDownloadHeaders(m3u8Context, userAgent) {
   add("Accept", getHeaderValue(requestHeaders, "Accept") || "*/*");
   add("Accept-Language", getHeaderValue(requestHeaders, "Accept-Language"));
   add("Authorization", getHeaderValue(requestHeaders, "Authorization"));
-  add("Sec-Fetch-Dest", getHeaderValue(requestHeaders, "Sec-Fetch-Dest"));
-  add("Sec-Fetch-Mode", getHeaderValue(requestHeaders, "Sec-Fetch-Mode"));
-  add("Sec-Fetch-Site", getHeaderValue(requestHeaders, "Sec-Fetch-Site"));
+  // Frame Sec-Fetch values break native segment replay; keep request authority and client hints.
   add("Sec-CH-UA", getHeaderValue(requestHeaders, "Sec-CH-UA"));
   add("Sec-CH-UA-Mobile", getHeaderValue(requestHeaders, "Sec-CH-UA-Mobile"));
   add("Sec-CH-UA-Platform", getHeaderValue(requestHeaders, "Sec-CH-UA-Platform"));
@@ -247,9 +245,13 @@ function createHlsProxy(rootUrl, m3u8Context) {
           try { upstreamRequest.setHeader("Referer", parentUrl); } catch {}
         }
         if (req.headers.range) {
+          // Read continuation bytes from the origin, not a compressed cached response.
+          try { upstreamRequest.setHeader("Cache-Control", "no-cache"); } catch {}
           try { upstreamRequest.setHeader("Range", req.headers.range); } catch {}
         }
         upstreamRequest.on("response", (upstream) => {
+          // Contain transport errors for every response, including segments and HTTP error bodies.
+          upstream.on("error", (error) => res.destroy(error));
           const contentType = String(headerValue(upstream.headers, "content-type") || "");
           const isPlaylist =
             upstreamUrl.toLowerCase().includes(".m3u8") ||
@@ -276,7 +278,6 @@ function createHlsProxy(rootUrl, m3u8Context) {
               });
               res.end(body);
             });
-            upstream.on("error", (error) => res.destroy(error));
             return;
           }
           res.writeHead(upstream.statusCode || 200, {
@@ -289,7 +290,11 @@ function createHlsProxy(rootUrl, m3u8Context) {
           upstream.pipe(res);
         });
         upstreamRequest.on("error", (error) => {
-          if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
+          if (res.headersSent) {
+            res.destroy(error);
+            return;
+          }
+          res.writeHead(502, { "content-type": "text/plain; charset=utf-8" });
           res.end(error.message || "Proxy fetch failed");
         });
         upstreamRequest.end();

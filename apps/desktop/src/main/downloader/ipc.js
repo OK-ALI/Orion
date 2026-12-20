@@ -2,7 +2,8 @@
 // Manages the download queue, spawns the downloader binary, tracks progress,
 // and handles all download-related IPC handlers.
 
-const { ipcMain, shell } = require("electron");
+const { ipcMain, shell, webContents, session } = require("electron");
+const { findAttachedCaptureGuest } = require("./ownedCaptureGuest");
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -15,6 +16,7 @@ const {
   createHlsProxy,
   getPlayerUserAgent,
 } = require("./hlsProxy");
+const { createDashProxy } = require("./dashProxy");
 const downloadStore = require("./store");
 const { cleanupDownloadTask } = require("./taskCleanup");
 const { preflightCandidate } = require("./preflight");
@@ -37,6 +39,8 @@ const {
 let downloads = [];
 
 const activeProcs = new Map();
+const { createDownloadWorkerGate } = require("./downloadWorkerGate");
+const downloadWorkerGate = createDownloadWorkerGate();
 
 
 const toolManager = require("./tools");
@@ -103,6 +107,7 @@ function killAllDownloads() {
 function pauseDownload(id, message = "Paused") {
   try {
     const proc = activeProcs.get(id);
+    downloadWorkerGate.pause(id, proc);
     if (proc) {
       killProcessTree(proc);
       try {
@@ -144,9 +149,13 @@ function register(getMainWindow, { resetSettingsData } = {}) {
   toolManager.configure(getMainWindow);
 
   ipcMain.handle("get-downloader-status", () => toolManager.getStatus());
-  ipcMain.handle("downloads:begin-capture", (_, details = {}) =>
-    beginCaptureSession(details),
-  );
+  ipcMain.handle("downloads:begin-capture", (event, details = {}) => {
+    const webContentsId = details.webContentsId ?? findAttachedCaptureGuest({
+      sender: event.sender, mainWindow: _getMainWindow?.(),
+      contents: webContents.getAllWebContents(), playerSession: session.fromPartition("persist:player"),
+    });
+    return beginCaptureSession({ ...details, webContentsId });
+  });
   ipcMain.handle("downloads:end-capture", (_, sessionId) => ({
     ok: endCaptureSession(sessionId),
   }));
@@ -177,9 +186,23 @@ function register(getMainWindow, { resetSettingsData } = {}) {
   );
 
 
-  async function resumeDownloadTask(id, { automatic = false } = {}) {
+  async function resumeDownloadTask(id, options = {}) {
+    try {
+      return await downloadWorkerGate.resume(id, async (isCancelled) => {
+        await downloadWorkerGate.waitForStop(id);
+        if (isCancelled()) return { ok: false, error: "Resume was cancelled." };
+        if (activeProcs.has(id)) return { ok: true };
+        return launchResumeDownloadTask(id, options, isCancelled);
+      });
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  }
+
+  async function launchResumeDownloadTask(id, { automatic = false } = {}, isCancelled = () => false) {
     try {
       const status = await toolManager.getStatus();
+      if (isCancelled()) return { ok: false, error: "Resume was cancelled." };
       if (!status.exists) {
         return {
           ok: false,
@@ -233,18 +256,25 @@ function register(getMainWindow, { resetSettingsData } = {}) {
       let hlsProxy = null;
       let downloadUrl = entry.m3u8Url;
       if (
-        (entry.sourceKind || "hls") === "hls" &&
-        entry.strategy === "electron-session-proxy" &&
+        (entry.sourceKind === "dash" || ((entry.sourceKind || "hls") === "hls" && entry.strategy === "electron-session-proxy")) &&
         entry.m3u8Url &&
         /^https?:\/\//i.test(entry.m3u8Url)
       ) {
         try {
-          hlsProxy = await createHlsProxy(entry.m3u8Url, entry.m3u8Context);
+          hlsProxy = await (entry.sourceKind === "dash" ? createDashProxy : createHlsProxy)(entry.m3u8Url, entry.m3u8Context);
           downloadUrl = hlsProxy.url;
           try {
-            fs.appendFileSync(entry.logPath, `Using local HLS proxy: ${downloadUrl}\n`, "utf8");
+            fs.appendFileSync(entry.logPath, `Using scoped ${entry.sourceKind === "dash" ? "DASH" : "HLS"} playback-session transport; track boundary corrections=${hlsProxy.trackBoundaryCorrections || 0}; timing proof=${JSON.stringify(hlsProxy.trackTimingProof || [])}\n`, "utf8");
           } catch {}
         } catch (proxyError) {
+          if (entry.sourceKind === "dash") {
+            entry.status = "failed";
+            entry.lastMessage = "The selected source could not resume its download session. Retry this source.";
+            if (cookiePath) { try { fs.unlinkSync(cookiePath); } catch {} }
+            entry.cookiePath = null; saveDownloads();
+            sendProgress({ id, status: "failed", lastMessage: entry.lastMessage });
+            throw new Error(entry.lastMessage);
+          }
           try {
             fs.appendFileSync(
               entry.logPath,
@@ -283,6 +313,15 @@ function register(getMainWindow, { resetSettingsData } = {}) {
       const ffmpegDir = path.dirname(status.ffmpeg.path);
       const pathKey = process.platform === "win32" ? "Path" : "PATH";
       env[pathKey] = `${ffmpegDir}${path.delimiter}${env[pathKey] || ""}`;
+
+      if (isCancelled() || !downloads.some(item => item.id === id)) {
+        try { hlsProxy?.close(); } catch {}
+        if (cookiePath) {
+          try { if (fs.existsSync(cookiePath)) fs.unlinkSync(cookiePath); } catch {}
+        }
+        entry.cookiePath = null;
+        return { ok: false, error: "Resume was cancelled." };
+      }
 
       const proc = spawn(status.ytDlp.path, args, {
         stdio: ["ignore", "pipe", "pipe"],
@@ -449,7 +488,7 @@ function register(getMainWindow, { resetSettingsData } = {}) {
           downloaderEngine: useHelper ? "ext-helper" : "yt-dlp",
           strategy: useHelper
             ? "external-helper"
-            : sourceKind === "hls" && resolvedStrategy === "hls-proxy"
+            : ["hls-proxy", "dash-proxy"].includes(resolvedStrategy)
               ? "electron-session-proxy"
               : "direct-captured-context",
           qualityPreset,
@@ -499,18 +538,26 @@ function register(getMainWindow, { resetSettingsData } = {}) {
         sendProgress({ id, name, status: entry.status, lastMessage: entry.lastMessage });
         let hlsProxy = null;
         let downloadUrl = resolvedM3u8Url;
-        if (!useHelper && sourceKind === "hls" && resolvedStrategy === "hls-proxy" && resolvedM3u8Url && /^https?:\/\//i.test(resolvedM3u8Url)) {
+        if (!useHelper && ["hls-proxy", "dash-proxy"].includes(resolvedStrategy) && resolvedM3u8Url && /^https?:\/\//i.test(resolvedM3u8Url)) {
           try {
-            hlsProxy = await createHlsProxy(resolvedM3u8Url, resolvedM3u8Context);
+            hlsProxy = await (sourceKind === "dash" ? createDashProxy : createHlsProxy)(resolvedM3u8Url, resolvedM3u8Context);
             downloadUrl = hlsProxy.url;
             try {
               fs.appendFileSync(
                 logPath,
-                `Using local HLS proxy: ${downloadUrl}\n`,
+                `Using scoped ${sourceKind === "dash" ? "DASH" : "HLS"} playback-session transport\n`,
                 "utf8",
               );
             } catch {}
           } catch (proxyError) {
+            if (sourceKind === "dash") {
+              entry.status = "failed";
+              entry.lastMessage = "The selected source could not start its download session. Retry this source.";
+              cleanupDownloadTask(entry, { activeProcs, killProcessTree, cleanupTempFiles });
+              saveDownloads();
+              sendProgress({ id, status: entry.status, lastMessage: entry.lastMessage });
+              throw new Error(entry.lastMessage);
+            }
             try {
               fs.appendFileSync(
                 logPath,

@@ -1,3 +1,4 @@
+const { videoOnlyMediaCapture } = require("./hlsAudioAdmission");
 const { fetchViaPlayerSession } = require("./hlsProxy");
 const { listCandidates, resolveCandidate } = require("./streamCandidates");
 const { isObviousMediaSegmentUrl } = require("./mediaSegments");
@@ -8,6 +9,8 @@ const {
   inspectDirectProbe,
   inspectHlsProbe,
 } = require("./candidateValidation");
+
+const { isDesktopStreamingOnlySource } = require("../../shared/cinemaSourcePolicy.cjs");
 
 const MANIFEST_PROBE_BYTES = 1024 * 1024;
 const DIRECT_PROBE_BYTES = 64 * 1024;
@@ -60,6 +63,10 @@ async function preflightCandidate(candidateId) {
       error: "This stream expired. Resume playback to capture it again.",
     };
   }
+  if (isDesktopStreamingOnlySource(candidate.sourceId)) {
+    return { ok: false, verified: false, code: "downloads_disabled",
+      error: "This source supports streaming only. Choose another source for downloads." };
+  }
   if (isObviousMediaSegmentUrl(candidate.url)) {
     return {
       ok: false,
@@ -93,6 +100,12 @@ async function preflightCandidate(candidateId) {
       if (!media.ok) return reportPreflight(candidate, candidateId, {
         ...media, verified: false,
         diagnostic: media.diagnostic || { ...rootDiagnostic, stage: "manifest_child" },
+        candidate: listCandidates().find((item) => item.id === candidateId),
+      });
+      if (videoOnlyMediaCapture(result, media.declaredStreams)) return reportPreflight(candidate, candidateId, {
+        ok: false, verified: false, code: "no_audio",
+        error: "This captured playlist contains video without audio. Choose another captured source.",
+        diagnostic: media.diagnostic || rootDiagnostic,
         candidate: listCandidates().find((item) => item.id === candidateId),
       });
       verifiedDiagnostic = media.diagnostic || rootDiagnostic;

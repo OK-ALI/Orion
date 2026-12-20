@@ -3,12 +3,26 @@ import { getEffectivePlayerSources, getCinemaSourceRuntimeHealth } from "../sour
 export const MAX_DOWNLOAD_SOURCE_ATTEMPTS = 3;
 export const DOWNLOAD_SOURCE_ATTEMPT_MS = 30_000;
 
+export function canPrepareDownload(source, mediaType) {
+  return source?.supportsDownloads === true && !source.animeOnly
+    && (mediaType === "movie" ? source.media?.movie : source.media?.tv);
+}
+
+export function initialDownloadSource(mediaType, selectedId, allowAutomatic = false) {
+  const sources = getEffectivePlayerSources();
+  const selected = sources.find((source) => source.id === selectedId && canPrepareDownload(source, mediaType));
+  if (selected) return selected;
+  if (selectedId && !allowAutomatic) return null;
+  return sources.find((source) => source.routingMode === "automatic" && canPrepareDownload(source, mediaType)
+    && !(getCinemaSourceRuntimeHealth(source.id, mediaType)?.cooldownUntil > Date.now())) || null;
+}
+
 export function nextDownloadRecoverySource(mediaType, attempted) {
   const now = Date.now();
   const candidates = getEffectivePlayerSources().filter((source) => {
     const health = getCinemaSourceRuntimeHealth(source.id, mediaType);
-    return source.supportsDownloads === true
-      && (mediaType === "movie" ? source.media?.movie : source.media?.tv)
+    return canPrepareDownload(source, mediaType)
+      && !["111movies", "vidnest"].includes(source.id)
       && !attempted.has(source.id)
       && (!health?.cooldownUntil || health.cooldownUntil <= now);
   });
@@ -34,6 +48,7 @@ export function advanceDownloadSourceRecovery(mediaType, sourceId, result, recov
     recovery.reload = true;
     return { action: "refresh" };
   }
+  if (recovery.lockedSource) return { action: "fail", error: result?.error || "This source did not provide downloadable media. Retry it or choose another provider." };
   recovery.attempted.add(sourceId);
   while (recovery.attempted.size < MAX_DOWNLOAD_SOURCE_ATTEMPTS) {
     const next = nextDownloadRecoverySource(mediaType, recovery.attempted);

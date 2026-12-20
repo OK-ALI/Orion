@@ -18,6 +18,7 @@ import { secureStorage } from "../../../src/renderer/services/settingsStore";
 
 const candidate = {
   id: "hls-1",
+  sourceId: "vixsrc",
   kind: "hls",
   host: "video.example",
   rankReason: "Preferred HLS candidate",
@@ -81,7 +82,8 @@ const baseProps = {
 };
 
 async function startEnabledDownload() {
-  const button = await screen.findByRole("button", { name: "Start download" });
+  fireEvent.click(screen.getByRole("button", {name:"Continue"}));
+  const button = await screen.findByRole("button", { name: "Start Download" });
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
 }
@@ -204,9 +206,7 @@ describe("DownloadModal contract", () => {
       />,
     );
 
-    await screen.findByRole("button", {
-      name: "Start download",
-    });
+    await screen.findByRole("button", { name: "Continue" });
 
     const chooseFolderButton = screen.getByRole("button", {
       name: /Choose folder/i,
@@ -271,6 +271,8 @@ describe("DownloadModal contract", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Ready ✓");
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Choose captured source (2)",
@@ -289,6 +291,7 @@ describe("DownloadModal contract", () => {
       target: { value: "hls-2" },
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     fireEvent.change(
       screen.getByRole("combobox", {
         name: "Quality",
@@ -337,9 +340,10 @@ describe("DownloadModal contract", () => {
       />,
     );
 
-    await screen.findByText("Captured source could not be verified");
+    fireEvent.click(screen.getByRole("button", {name:"Continue"}));
+    await screen.findByText("Not available");
     expect(screen.getByText("Contract preflight rejection")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start download" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Start Download" })).not.toBeInTheDocument();
 
     expect(bridge.preflightStream).toHaveBeenCalledOnce();
     expect(bridge.preflightStream).toHaveBeenCalledWith("hls-1");
@@ -398,12 +402,13 @@ describe("DownloadModal contract", () => {
       wyzieApiKey: "",
     });
 
+    fireEvent.click(screen.getByRole("button", {name:"Continue"}));
     await screen.findByText(
       "1 subtitle option found. The preferred match is selected.",
     );
 
     expect(screen.getByRole("checkbox")).toBeChecked();
-
+    fireEvent.click(screen.getByRole("button", {name:"Back"}));
     await startEnabledDownload();
 
     await waitFor(() => {
@@ -431,8 +436,9 @@ describe("DownloadModal contract", () => {
       />,
     );
 
-    await screen.findByText("Detecting a downloadable stream");
-    expect(screen.getByRole("button", { name: "Start download" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", {name:"Continue"}));
+    await screen.findByText("Waiting for downloadable video");
+    expect(screen.queryByRole("button", { name: "Start Download" })).not.toBeInTheDocument();
     expect(bridge.runDownload).not.toHaveBeenCalled();
     expect(bridge.preflightStream).not.toHaveBeenCalled();
   });

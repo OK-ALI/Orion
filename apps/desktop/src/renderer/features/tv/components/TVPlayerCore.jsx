@@ -1,3 +1,5 @@
+import { ANIME_HANDOFF_NOT_READY, captureAnimeHandoff } from '../../anime/services/animeHandoff';
+import { AnimeHandoffNotice, AnimeIdentityStatus, AnimeSourceChoices, AnimeVariantControl } from '../../anime/components/AnimeSourceControls';
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, memo } from "react";
 import { EPISODE_GROUP_IDS, applyEpisodeMapping, buildEpisodeGroupMap } from "../../../shared/utils/episodeMappings";
 import {
@@ -26,8 +28,13 @@ import { fetchAniSkipTimings } from "../../../shared/utils/aniSkip";
 import { fetchTVRating, isRestricted, getAgeLimitSetting, getRatingCountry } from "../../../shared/utils/ageRating";
 import { ContextMenu, EpisodeDesc, PartialCircleIcon, VoiceBoostIcon } from "./EpisodeUi";
 
+import { canPrepareDownload } from "../../player/services/downloadSourceRecovery";
+import { getDesktopSourceDescription } from "../../player/sources/registry";
+
 export default function TVPlayerCore({ model }) {
   const { autoplayCountdown, autoplayNextLayout, blockedSession, cancelAutoplay, currentEpDownload, currentEpWatched, currentProgressKey, dubMode, handleFailoverNextSource, handleManualSkip, isAnime, isAsync, item, m3u8Url, menuPos, nextEp, onBack, onGoToDownloads, onMarkUnwatched, onMarkWatched, onOpenMiniPlayer, openDownloadFromPlayer, pipOpen, pipUrlRef, playEpisode, playNow, playerAccentColor, playerControlsVisible, playerEp, playerFullscreen, playerSource, playerSubLang, playerWrapRef, prevEp, resolveError, resolvedPlayerUrl, resolvedPlayerUrlRef, resolvingUrl, resolvingUrlRef, revealPlayerControls, selectPlayerSource, selectedEp, selectedSeason, setDubMode, setInterceptedSubs, setM3u8Url, setMenuPos, setResolveError, setResolvedPlayerUrl, setResolvingUrl, setShowBlockedModal, setShowDownload, setShowSourceMenu, setVoiceBoost, showFailoverPrompt, showSourceMenu, skipPrompt, sourceHealth, sourceRef, supportsProgress, switchingToMiniPlayerRef, voiceBoost, webviewLoading, webviewRef } = model;
+  const getPlaybackUrl = model.getPlaybackUrl || getDesktopSourceUrl;
+  const downloadAllowed = canPrepareDownload(getSource(playerSource), "tv");
   const sourceHealthRecords = useCinemaSourceHealth("tv", showSourceMenu || Boolean(selectedEp));
   useEffect(() => {
     if (!playerEp || pipOpen) return undefined;
@@ -126,7 +133,7 @@ export default function TVPlayerCore({ model }) {
                     <span style={{ fontSize: 14, color: "var(--text2)" }}>
                       {resolvingUrl
                         ? "Looking up episode on AllManga…"
-                        : `Loading ${PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ?? "source"}…`}
+                        : `Loading ${getSource(playerSource)?.label ?? "source"}…`}
                     </span>
                   </div>
                 )}
@@ -149,7 +156,7 @@ export default function TVPlayerCore({ model }) {
                       animation: "fadeIn 0.3s ease",
                     }}
                   >
-                    <span style={{ fontSize: "13px", color: "var(--text2)" }}>Source taking too long to load.</span>
+                    <span style={{ fontSize: "13px", color: "var(--text2)" }}>{playerSource === 'anilink' ? 'This source could not play the video.' : 'Source taking too long to load.'}</span>
                     <button
                       className="btn btn-primary btn-sm"
                       onClick={handleFailoverNextSource}
@@ -403,14 +410,16 @@ export default function TVPlayerCore({ model }) {
                   </div>
                 )}
 
-                <webview
+                <AnimeIdentityStatus anime={model.anime} selectSource={selectPlayerSource} />
+            <AnimeHandoffNotice error={resolveError} dismiss={() => setResolveError('')} />
+            <webview
                   ref={webviewRef}
                   src={
                     pipOpen
                       ? "about:blank"
                       : isAsync
                         ? resolvedPlayerUrl || "about:blank"
-                        : getDesktopSourceUrl(
+                        : getPlaybackUrl(
                             playerSource,
                             "tv",
                             { tmdbId: item.id, imdbId: item.external_ids?.imdb_id || item.imdb_id },
@@ -465,13 +474,14 @@ export default function TVPlayerCore({ model }) {
                       title="Change source"
                     >
                       <SourceIcon />
-                      {PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ??
+                      {getSource(playerSource)?.label ??
                         "Source"}
                     </button>
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     {/* Sub/Dub toggle, only for AllManga */}
+                    <AnimeVariantControl anime={model.anime} />
                     {isAsync && (
                       <button
                         className="player-overlay-btn"
@@ -534,10 +544,10 @@ export default function TVPlayerCore({ model }) {
                       disabled={
                         webviewLoading || !!(isAsync && !resolvedPlayerUrl)
                       }
-                      onClick={() => {
+                      onClick={async () => {
                         const url = isAsync
                           ? resolvedPlayerUrl
-                          : getDesktopSourceUrl(
+                          : getPlaybackUrl(
                               playerSource,
                               "tv",
                               { tmdbId: item.id, imdbId: item.external_ids?.imdb_id || item.imdb_id },
@@ -548,9 +558,13 @@ export default function TVPlayerCore({ model }) {
                               playerSubLang,
                             );
                         if (!url) return;
-                        switchingToMiniPlayerRef.current = true;
+                    const requiresAnimeHandoff = model.anime?.active && playerSource === 'aniembed';
+                    const handoff = requiresAnimeHandoff ? await captureAnimeHandoff(url, webviewRef.current, window.electron) : null;
+                    if (requiresAnimeHandoff && !handoff) { setResolveError(ANIME_HANDOFF_NOT_READY); return; }
+                    switchingToMiniPlayerRef.current = true;
                         onOpenMiniPlayer?.({
-                          url,
+                      url: handoff?.url || url,
+                      ...(handoff ? { playbackState: handoff.playbackState, sourceId: playerSource } : {}),
                           title: `${item.name ?? item.title ?? "Show"} — S${playerEp?.season}E${playerEp?.episode}`,
                           mediaType: "tv",
                           mediaId: item.id,
@@ -575,7 +589,7 @@ export default function TVPlayerCore({ model }) {
                         }
                         const url = isAsync
                           ? resolvedPlayerUrl
-                          : getDesktopSourceUrl(
+                          : getPlaybackUrl(
                               playerSource,
                               "tv",
                               { tmdbId: item.id, imdbId: item.external_ids?.imdb_id || item.imdb_id },
@@ -615,6 +629,7 @@ export default function TVPlayerCore({ model }) {
                     {/* Download button */}
                     <button
                       className="player-overlay-btn"
+                      disabled={!currentEpDownload && !downloadAllowed}
                       onClick={() =>
                         currentEpDownload
                           ? onGoToDownloads?.(currentEpDownload.id)
@@ -625,7 +640,7 @@ export default function TVPlayerCore({ model }) {
                           ? currentEpDownload.status === "downloading"
                             ? "Downloading… - view in Downloads"
                             : "Already downloaded - view in Downloads"
-                          : "Download"
+                          : downloadAllowed ? "Download" : "Streaming only"
                       }
                     >
                       {currentEpDownload ? (
@@ -659,10 +674,11 @@ export default function TVPlayerCore({ model }) {
                 </div>
                 {showSourceMenu && menuPos && (
                   <div
-                    className="source-dropdown source-dropdown--fixed"
-                    style={{ top: menuPos.top, left: menuPos.left }}
+                    className={"source-dropdown source-dropdown--fixed" + (model.isAnime ? " source-dropdown--anime" : "")}
+                    style={model.isAnime ? { '--anime-menu-top': menuPos.top + 'px', '--anime-menu-left': menuPos.left + 'px' } : { top: menuPos.top, left: menuPos.left }}
                     onClick={(e) => e.stopPropagation()}
                   >
+                    {model.isAnime && <AnimeSourceChoices anime={model.anime} sourceId={playerSource} selectSource={selectPlayerSource} close={() => setShowSourceMenu(false)} />}
                     {PLAYER_SOURCES.filter((src) => src.media?.tv && (!src.animeOnly || isAnime)).map((src) => {
                       src = getSource(src.id);
                       const runtime = describeCinemaSourceHealth(sourceHealthRecords.get(src.id));
@@ -697,7 +713,7 @@ export default function TVPlayerCore({ model }) {
                       >
                         <span className="source-dropdown__identity">
                           <strong>{src.label}</strong>
-                          <small>{src.routingMode === "manual-only" && src.availability !== "ready" ? "Try anyway" : src.availability === "ready" ? "Ready" : src.availability === "temporarily-unavailable" ? "Temporarily unavailable" : "Having trouble"}</small>
+                          <small>{getDesktopSourceDescription(src)}</small>
                         </span>
                         <span className={`source-dropdown__health source-dropdown__health--${runtime.tone}`}>{runtime.label}</span>
                       </button>

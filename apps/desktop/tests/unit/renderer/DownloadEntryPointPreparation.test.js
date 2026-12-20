@@ -22,7 +22,7 @@ const downloadPreflight = read("../../../src/renderer/features/player/hooks/useD
 describe("Desktop download entrypoint preparation contract", () => {
   it("routes Movie Details through the real player lifecycle and returns only after preflight succeeds", () => {
     expect(movieDetails).toContain(": openDownload()");
-    expect(movieController).toContain("const openDownload = useCallback(() => {");
+    expect(movieController).toContain("const openDownload = useCallback((requestedSource) => {");
     expect(movieController).toContain("setDownloadResolutionActive(true);");
     expect(movieController).toContain("setShowDownload(false);");
     expect(movieController).toContain("setCaptureSessionId(null);");
@@ -31,8 +31,8 @@ describe("Desktop download entrypoint preparation contract", () => {
     expect(downloadPreflight).toContain("preflightStream?.(candidate.id)");
     expect(downloadPreflight).toContain("result?.ok && result?.verified === true");
     expect(downloadPreflight).toContain("candidate.sourceId !== target.sourceId");
-    expect(movieController).toContain("DOWNLOAD_CAPTURE_TIMEOUT_MS");
-    expect(movieController).not.toContain("useDownloadSourceRecovery");
+    expect(movieController).toContain("useStreamCapture({");
+    expect(movieController).toContain("useDownloadSourceRecovery({");
     expect(movieController).toContain("setDownloadResolutionError(");
     expect(downloadPreflight).toContain("setActive(false);");
     expect(movieController).toContain("setPlaying(false);");
@@ -40,7 +40,7 @@ describe("Desktop download entrypoint preparation contract", () => {
     expect(movieOverlays).not.toContain("DownloadSourceProbe");
 
     const openDownloadBlock = movieController.match(
-      /const openDownload = useCallback\(\(\) => \{[\s\S]*?\n  \}, \[[^\]]*\]\);/,
+      /const openDownload = useCallback\(\(requestedSource\) => \{[\s\S]*?\n  \}, \[[^\]]*\]\);/,
     )?.[0];
     expect(openDownloadBlock).toBeTruthy();
     expect(openDownloadBlock).not.toContain("onHistory(");
@@ -72,8 +72,8 @@ describe("Desktop download entrypoint preparation contract", () => {
     expect(tvController).toContain("startEpisodeDownloadResolution(ep);");
     expect(tvController).toContain("useDownloadCandidatePreflight({");
     expect(downloadPreflight).toContain("preflightStream?.(candidate.id)");
-    expect(tvController).toContain("DOWNLOAD_CAPTURE_TIMEOUT_MS");
-    expect(tvController).not.toContain("useDownloadSourceRecovery");
+    expect(tvController).toContain("useStreamCapture({");
+    expect(tvController).toContain("useDownloadSourceRecovery({");
     expect(tvController).toContain("setPlaying(false);");
     expect(downloadPreflight).toContain("setShowDownload(true);");
     expect(tvOverlays).not.toContain("DownloadSourceProbe");
@@ -140,7 +140,7 @@ describe("Desktop download entrypoint preparation contract", () => {
       expect(action).not.toMatch(/setPlaying|setPlayerSource|setCaptureSessionId|setDownloadTarget|setM3u8/);
       expect(controller).not.toContain("DownloadRecoveryConsent");
     }
-    expect(movieOverlays).not.toContain("DownloadRecoveryConsent");
-    expect(tvOverlays).not.toContain("DownloadRecoveryConsent");
+    expect(movieOverlays).toContain("<DownloadRecoveryConsent consent={model.downloadConsent}");
+    expect(tvOverlays).toContain("<DownloadRecoveryConsent consent={model.downloadConsent}");
   });
 });

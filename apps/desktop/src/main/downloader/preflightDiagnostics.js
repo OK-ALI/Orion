@@ -1,3 +1,4 @@
+const { FAILURE_CLASSES, PARAMETER_CLASSES, safeSelectionMetadata, safeMediaProbeMetadata } = require("./probeFailureDiagnostics");
 const fs = require("fs");
 const path = require("path");
 
@@ -31,6 +32,11 @@ function safeRecord(candidate, candidateId, result) {
       .map((name) => limited(name, /[^a-z0-9-]/gi)).filter(Boolean),
     authorizationPresent: Boolean(diagnostic.authorizationPresent),
     cookiePresent: Boolean(diagnostic.cookiePresent),
+    ...safeSelectionMetadata(diagnostic),
+    ...(result?.code === "not_media" && result?.ok !== true ? safeMediaProbeMetadata(diagnostic) : {}),
+    ...(FAILURE_CLASSES.includes(diagnostic.failureClass) ? { failureClass: diagnostic.failureClass } : {}),
+    ...(PARAMETER_CLASSES.includes(diagnostic.parentMediaUrlParameter) ? { parentMediaUrlParameter: diagnostic.parentMediaUrlParameter } : {}),
+    ...(PARAMETER_CLASSES.includes(diagnostic.targetMediaUrlParameter) ? { targetMediaUrlParameter: diagnostic.targetMediaUrlParameter } : {}),
   };
 }
 

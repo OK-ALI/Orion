@@ -9,7 +9,7 @@ import {
 } from "../../components/common/Icons";
 import { storage, STORAGE_KEYS } from "../../services/settingsStore";
 import { fetchOrionMobileDistributionStatus } from "../../shared/utils/updates";
-import { renderChangelog } from "./changelog";
+import ReleaseNotesButton from "../releaseNotes/ReleaseNotesButton";
 import "./get-orion-mobile.css";
 
 
@@ -259,12 +259,7 @@ export default function GetOrionMobilePage({ connectionState = "online", onCheck
               <strong>Installer verification is not ready.</strong>
               <span>Orion could not verify the published installer metadata yet. Refresh in a moment or open the release notes for details.</span>
             </div>
-          ) : releaseNotes ? (
-            <div className="gom-release-notes">
-              <span className="gom-section-kicker">WHAT'S NEW</span>
-              <div className="gom-release-notes-body">{renderChangelog(releaseNotes)}</div>
-            </div>
-          ) : (
+          ) : releaseNotes ? null : (
             <div className="gom-message">
               <strong>No Mobile build is published to {channel === "preview" ? "Preview" : "Stable"} yet.</strong>
               <span>Orion will surface the real APK, QR and release details automatically when the release exists.</span>
@@ -279,12 +274,7 @@ export default function GetOrionMobilePage({ connectionState = "online", onCheck
                 Download APK
               </button>
             )}
-            {remoteEligible && !releaseUnknown && release?.url && (
-              <button type="button" className="btn btn-ghost" onClick={() => openExternal(release.url)}>
-                <ExternalLinkIcon size={14} />
-                Release notes
-              </button>
-            )}
+            <ReleaseNotesButton platform="mobile" channel={channel} version={release?.version || '4.0.0'} notes={releaseNotes} />
           </div>
         </article>
 

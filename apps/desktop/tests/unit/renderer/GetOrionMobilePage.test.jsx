@@ -136,12 +136,21 @@ describe("Get Orion Mobile distribution page", () => {
 
     render(<GetOrionMobilePage />);
 
+    const notesButton=await screen.findByRole('button',{name:/View Release Notes/});
+    expect(screen.queryByText('Highlights')).not.toBeInTheDocument();
+    await screen.findByAltText('Orion Mobile Android installation QR code');
+    const calls=fetchOrionMobileDistributionStatus.mock.calls.length, qrCalls=QRCode.toDataURL.mock.calls.length;
+    notesButton.focus();fireEvent.click(notesButton);
     expect(await screen.findByText("Highlights")).toBeInTheDocument();
     expect(screen.getByText("Unified update state")).toBeInTheDocument();
     expect(screen.getByText("Details")).toBeInTheDocument();
     expect(screen.getByText("Cleaner release notes")).toBeInTheDocument();
     expect(screen.queryByText("## Highlights")).not.toBeInTheDocument();
     expect(screen.queryByText("### Details")).not.toBeInTheDocument();
+    fireEvent.keyDown(document,{key:'Escape'});
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(notesButton).toHaveFocus();
+    expect(fetchOrionMobileDistributionStatus).toHaveBeenCalledTimes(calls);expect(QRCode.toDataURL).toHaveBeenCalledTimes(qrCalls);
+    expect(screen.getByAltText('Orion Mobile Android installation QR code')).toBeInTheDocument();
   });
 
 });

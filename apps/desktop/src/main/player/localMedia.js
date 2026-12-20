@@ -6,6 +6,7 @@ const { Readable } = require("stream");
 const { parseByteRange } = require("./localMediaRange");
 const { googleDriveRequest } = require("../ipc/googleAuthIpc");
 
+const { animeWrapperResponse } = require('./animeWrapper');
 const grants = new Map();
 let protocolRegistered = false;
 
@@ -78,7 +79,7 @@ function providerWrapperResponse(requestUrl) {
 async function serve(request) {
   let requestUrl;
   try { requestUrl = new URL(request.url); } catch { return errorResponse(400, "Invalid media request"); }
-  const wrapper = providerWrapperResponse(requestUrl);
+  const wrapper = animeWrapperResponse(requestUrl) || providerWrapperResponse(requestUrl);
   if (wrapper) return wrapper;
   const token = requestUrl.pathname.split("/").filter(Boolean)[0] || "";
   const item = grants.get(token);

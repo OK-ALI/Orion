@@ -79,8 +79,12 @@ function register({ getDownloads, saveDownloads }) {
         languages,
         subdlApiKey,
         wyzieApiKey,
+        provider = "auto",
       },
     ) => {
+      if (!["auto", "subdl", "wyzie"].includes(provider)) {
+        return { ok: false, error: "Unknown subtitle provider." };
+      }
       const effectiveSubdlApiKey =
         String(subdlApiKey || "").trim() ||
         getLocalProviderKey("ORION_SUBDL_API_KEY", 8);
@@ -230,6 +234,11 @@ function register({ getDownloads, saveDownloads }) {
           return { ok: false, error: msg };
         }
       }
+      // Explicit dialog choices do not silently search a different service.
+      // Omitted/Automatic retains the established SubDL to Wyzie fallback.
+      if (provider === "wyzie") return searchWyzie();
+      if (provider === "subdl") return effectiveSubdlApiKey
+        ? searchSubDL() : { ok: false, error: "Connect SubDL in Subtitle settings." };
       const errors = [];
       if (effectiveSubdlApiKey) {
         const r = await searchSubDL();
