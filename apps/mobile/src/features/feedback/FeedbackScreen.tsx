@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { BackHandler, Image, KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { Pressable, Switch } from '../../components/TouchFeedbackControls';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';

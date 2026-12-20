@@ -12,7 +12,7 @@ test("native splash hands off only after the themed application has laid out", (
   const layout = read("app/_layout.tsx");
   assert.match(layout, /onLayout=\{revealApplication\}/);
   assert.match(layout, /SplashScreen\.hideAsync\(\)/);
-  assert.match(layout, /requestAnimationFrame\(\(\) => setStartupActive\(true\)\)/);
+  assert.match(layout, /requestAnimationFrame\(\(\) => \{\s*const markId = freeze\(\);\s*if \(markId !== undefined\) setStartup\(\{ markId \}\);/);
   assert.doesNotMatch(layout, /if \(fontsLoaded\) \{\s*SplashScreen\.hideAsync/);
 });
 
@@ -21,7 +21,8 @@ test("mobile startup uses the saved live theme and unmounts after completion", (
   const intro = read("src/components/StartupIntro.tsx");
   assert.match(intro, /useOrionTheme\(\)/);
   assert.match(intro, /motion\.reduceMotion/);
-  assert.match(intro, /brand-mark\.png/);
+  assert.match(intro, /source=\{STARTUP_MARKS\[visibleMark\]\}/);
+  assert.ok(fs.existsSync(path.join(mobileRoot, 'assets/brand-mark.png')));
   assert.match(intro, /ORION_LETTERS/);
   assert.match(intro, /A universe made to be felt\./);
   assert.match(layout, /showStartup &&/);
@@ -57,6 +58,7 @@ test("native Android launch surface follows the current Expo splash contract and
   assert.ok(splashPlugin, "expo-splash-screen must remain explicitly configured");
   assert.equal(splashPlugin[1].backgroundColor, "#07070C");
   assert.equal(splashPlugin[1].image, "./assets/brand-mark.png");
+  assert.equal(splashPlugin[1].android.image, "./assets/app-icons/startup/Orion-Classic-Startup.png");
   assert.equal(splashPlugin[1].imageWidth, 96);
   assert.equal(splashPlugin[1].resizeMode, "contain");
 });

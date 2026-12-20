@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { imgUrl } from '@orion/shared/api';
 import type { ContinueWatchingEntry } from '@orion/shared/types';

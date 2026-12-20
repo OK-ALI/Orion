@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { radii, spacing } from '@orion/shared/tokens';
 export function FeedbackButton({label,onPress,disabled=false,primary=false}:{label:string;onPress:()=>void;disabled?:boolean;primary?:boolean}) {const {theme}=useOrionTheme();return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed})=>[styles.button,{backgroundColor:primary?theme.accent:theme.elevated,borderColor:theme.border,opacity:disabled?0.5:pressed?0.8:1}]}><Text style={[styles.label,{color:primary?theme.onAccent:theme.text}]}>{label}</Text></Pressable>;}

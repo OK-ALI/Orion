@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../TouchFeedbackControls';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { useResponsiveLayout } from '../../services/responsive';
 import { focusGuideNode, OrionGuideSheet, type OrionGuideContent } from './OrionGuideSheet';

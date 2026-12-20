@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { Pressable } from './TouchFeedbackControls';
 import { useState } from 'react';
 import { BlurView } from 'expo-blur';
 import { fontFamilies } from '@orion/shared/tokens';

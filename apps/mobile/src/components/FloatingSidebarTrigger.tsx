@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { I18nManager, View, Pressable, StyleSheet } from 'react-native';
+import { I18nManager, View, StyleSheet } from 'react-native';
+import { Pressable } from './TouchFeedbackControls';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

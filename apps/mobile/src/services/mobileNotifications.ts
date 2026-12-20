@@ -1,5 +1,15 @@
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import { mmkvStorageAdapter } from './storageAdapter';
+
+interface AndroidNotificationIconModule {
+  presentLocalNotification?: (
+    title: string,
+    body: string,
+    channelId: string,
+    targetUri: string,
+    dedupeKey: string,
+  ) => Promise<boolean>;
+}
 
 export type MobileNotificationCategoryV1 =
   | 'appUpdates'
@@ -344,6 +354,49 @@ function channelForCategory(category: MobileNotificationCategoryV1): string {
   return 'orion-status';
 }
 
+export function buildMobileNotificationTargetUriV1(target: MobileNotificationTargetV1): string {
+  if (target.target === 'home') return 'orion:///';
+  if (target.target === 'downloads') return 'orion://downloads';
+  if (target.target === 'settings') {
+    return `orion://settings?section=${encodeURIComponent(target.section)}`;
+  }
+  if (target.target === 'discover') {
+    const label = target.feed === 'new-releases' ? 'New Releases' : target.feed === 'upcoming' ? 'Coming Soon' : 'Trending';
+    const pairs: Array<[string, string]> = [
+      ['feed', target.feed],
+      ['mediaType', target.mediaType],
+      ['region', target.region || 'all'],
+      ['label', label],
+    ];
+    if (target.subfilter) pairs.push(['subfilter', target.subfilter]);
+    if (typeof target.genreId === 'number' && Number.isFinite(target.genreId)) {
+      pairs.push(['genreId', String(target.genreId)]);
+    }
+    if (target.window) pairs.push(['window', target.window]);
+    return `orion://discover?${pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')}`;
+  }
+  return `orion://media/${encodeURIComponent(target.mediaId)}?type=${encodeURIComponent(target.mediaType)}`;
+}
+
+async function presentDynamicAndroidNotification(
+  title: string,
+  body: string,
+  channelId: string,
+  target: MobileNotificationTargetV1,
+  dedupeKey: string,
+): Promise<boolean | null> {
+  if (Platform.OS !== 'android') return null;
+  const native = (NativeModules as { OrionNotificationIcon?: AndroidNotificationIconModule }).OrionNotificationIcon;
+  if (!native || typeof native.presentLocalNotification !== 'function') return null;
+  return Boolean(await native.presentLocalNotification(
+    title,
+    body,
+    channelId,
+    buildMobileNotificationTargetUriV1(target),
+    dedupeKey,
+  ));
+}
+
 export function shouldDeliverMobileNotificationV1(
   event: MobileNotificationEventV1,
   preferences = getMobileNotificationPreferencesV1(),
@@ -363,19 +416,28 @@ export async function deliverMobileNotificationV1(event: MobileNotificationEvent
 
   try {
     await initializeMobileNotificationsV1();
-    const Notifications = await loadNotificationsModule();
-    if (!Notifications) return false;
-    const trigger = Platform.OS === 'android'
-      ? { channelId: channelForCategory(event.category) }
-      : null;
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: event.title,
-        body: event.body,
-        data: event.target,
-      },
-      trigger,
-    });
+    const channelId = channelForCategory(event.category);
+    const nativePresented = await presentDynamicAndroidNotification(
+      event.title,
+      event.body,
+      channelId,
+      event.target,
+      event.dedupeKey,
+    );
+    if (nativePresented === false) return false;
+    if (nativePresented !== true) {
+      const Notifications = await loadNotificationsModule();
+      if (!Notifications) return false;
+      const trigger = Platform.OS === 'android' ? { channelId } : null;
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: event.title,
+          body: event.body,
+          data: event.target,
+        },
+        trigger,
+      });
+    }
     markDelivered(event.dedupeKey, Date.now());
     return true;
   } catch {
@@ -389,17 +451,31 @@ export async function sendMobileNotificationSelfTestV1(): Promise<boolean> {
   if (await getMobileNotificationPermissionV1() !== 'granted') return false;
   try {
     await initializeMobileNotificationsV1();
-    const Notifications = await loadNotificationsModule();
-    if (!Notifications) return false;
-    const trigger = Platform.OS === 'android' ? { channelId: 'orion-status' } : null;
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'Orion alerts are ready',
-        body: 'Tap to return to Notifications.',
-        data: { target: 'settings', section: 'notifications' },
-      },
-      trigger,
-    });
+    const title = 'Orion alerts are ready';
+    const body = 'Tap to return to Notifications.';
+    const target: MobileNotificationTargetV1 = { target: 'settings', section: 'notifications' };
+    const channelId = 'orion-status';
+    const nativePresented = await presentDynamicAndroidNotification(
+      title,
+      body,
+      channelId,
+      target,
+      `self-test:${Date.now()}`,
+    );
+    if (nativePresented === false) return false;
+    if (nativePresented !== true) {
+      const Notifications = await loadNotificationsModule();
+      if (!Notifications) return false;
+      const trigger = Platform.OS === 'android' ? { channelId } : null;
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title,
+          body,
+          data: target,
+        },
+        trigger,
+      });
+    }
     return true;
   } catch {
     return false;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -10,17 +10,22 @@ import {
 } from 'react-native';
 import { useOrionTheme } from '../context/ThemeContext';
 import { resolveMotionPolicy } from '../services/motionPolicy';
+import { CLASSIC_STARTUP_MARK, STARTUP_MARKS } from '../features/appIcon/startupBranding';
+import type { AppIconId } from '../features/settings/appIconNative';
 
 const ORION_LETTERS = [...'ORION'];
 
 interface StartupIntroProps {
   active: boolean;
+  markId: AppIconId | null;
+  onMarkReadiness: (id: AppIconId, ready: boolean) => void;
   onComplete: () => void;
 }
 
-export function StartupIntro({ active, onComplete }: StartupIntroProps) {
+export function StartupIntro({ active, markId, onMarkReadiness, onComplete }: StartupIntroProps) {
   const { theme, preferences, systemReducedMotion } = useOrionTheme();
   const motion = resolveMotionPolicy(preferences?.reducedMotion === true, systemReducedMotion);
+  const reduceMotionForIntro = useRef(motion.reduceMotion);
   const { width, height } = useWindowDimensions();
   const overlayOpacity = useRef(new Animated.Value(1)).current;
   const markOpacity = useRef(new Animated.Value(0)).current;
@@ -30,10 +35,17 @@ export function StartupIntro({ active, onComplete }: StartupIntroProps) {
   const taglineOpacity = useRef(new Animated.Value(0)).current;
   const letters = useRef(ORION_LETTERS.map(() => new Animated.Value(0))).current;
   const completionRef = useRef(onComplete);
+  const loadedMark = useRef<AppIconId | null>(null);
+  const [failedMark, setFailedMark] = useState<AppIconId | null>(null);
+  const visibleMark = active && markId !== null && failedMark === markId ? CLASSIC_STARTUP_MARK : markId;
 
   useEffect(() => {
     completionRef.current = onComplete;
   }, [onComplete]);
+
+  useLayoutEffect(() => {
+    if (!active) reduceMotionForIntro.current = motion.reduceMotion;
+  }, [active, motion.reduceMotion]);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -41,7 +53,7 @@ export function StartupIntro({ active, onComplete }: StartupIntroProps) {
     const finish = () => completionRef.current();
     let animation: Animated.CompositeAnimation;
 
-    if (motion.reduceMotion) {
+    if (reduceMotionForIntro.current) {
       markOpacity.setValue(1);
       markScale.setValue(1);
       auraOpacity.setValue(0.2);
@@ -122,7 +134,6 @@ export function StartupIntro({ active, onComplete }: StartupIntroProps) {
     markOpacity,
     markScale,
     overlayOpacity,
-    motion.reduceMotion,
     taglineOpacity,
   ]);
 
@@ -165,13 +176,29 @@ export function StartupIntro({ active, onComplete }: StartupIntroProps) {
           style={{
             opacity: markOpacity,
             transform: [{ scale: markScale }],
+            width: geometry.mark,
+            height: geometry.mark,
           }}
         >
-          <Image
-            source={require('../../assets/brand-mark.png')}
-            resizeMode="contain"
-            style={{ width: geometry.mark, height: geometry.mark }}
-          />
+          {visibleMark !== null && (
+            <Image
+              key={visibleMark}
+              source={STARTUP_MARKS[visibleMark]}
+              resizeMode="contain"
+              fadeDuration={0}
+              onLoad={() => {
+                loadedMark.current = visibleMark;
+                onMarkReadiness(visibleMark, true);
+              }}
+              onError={() => {
+                onMarkReadiness(visibleMark, false);
+                if (active && visibleMark !== CLASSIC_STARTUP_MARK && loadedMark.current !== visibleMark) {
+                  setFailedMark(visibleMark);
+                }
+              }}
+              style={styles.mark}
+            />
+          )}
         </Animated.View>
         <View style={styles.word} accessibilityElementsHidden>
           {ORION_LETTERS.map((letter, index) => (
@@ -237,6 +264,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 24,
   },
+  mark: { width: '100%', height: '100%' },
   word: {
     minHeight: 68,
     flexDirection: 'row',

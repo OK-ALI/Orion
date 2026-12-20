@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Modal, ScrollView, StatusBar, StyleSheet, Switch, Text, useWindowDimensions, View,
-} from "react-native";
+import { Modal, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Switch } from '../../components/TouchFeedbackControls';
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fontSizes, spacing } from "@orion/shared/tokens";
 import { resolveAppliedAppearancePalette, resolveCustomProfile, useOrionTheme } from "../../context/ThemeContext";

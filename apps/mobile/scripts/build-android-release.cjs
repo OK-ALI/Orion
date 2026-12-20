@@ -310,6 +310,11 @@ function findLatestBuildTools(sdkRoot) {
 
 function createShortWindowsRoot() {
   if (process.platform !== "win32") return { androidDirectory, cleanup() {} };
+  const qualificationRoot = process.env.ORION_ICON_QUALIFICATION_ROOT;
+  if (qualificationRoot &&
+      fs.realpathSync(qualificationRoot).toLowerCase() === fs.realpathSync(repositoryRoot).toLowerCase()) {
+    return { androidDirectory, cleanup() {} };
+  }
 
   // Keep the release build on the same Windows drive as the real workspace.
   // React Native codegen resolves some hoisted node_modules paths to their real
@@ -477,6 +482,17 @@ function main() {
   if (!fs.existsSync(releaseApk)) throw new Error(`Signed release APK was not produced at ${releaseApk}`);
   verifyEmbeddedBundle(releaseApk);
   verifySigning(releaseApk);
+  const buildTools = findLatestBuildTools(androidSdk);
+  run(process.platform === "win32" ? "python" : "python3", [
+    path.join(__dirname, "verify-library-exchange-apk.py"),
+    releaseApk,
+    buildTools,
+  ], { stdio: "inherit", shell: false });
+  run(process.platform === "win32" ? "python" : "python3", [
+    path.join(__dirname, "verify-app-icon-apk.py"),
+    releaseApk,
+    buildTools,
+  ], { stdio: "inherit", shell: false });
 
   fs.mkdirSync(distributionDirectory, { recursive: true });
   fs.copyFileSync(releaseApk, distributionApk);

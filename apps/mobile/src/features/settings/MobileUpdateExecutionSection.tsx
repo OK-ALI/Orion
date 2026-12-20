@@ -1,5 +1,6 @@
 import React from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { useOrionTheme } from '../../context/ThemeContext';

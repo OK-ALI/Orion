@@ -1,4 +1,5 @@
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, ScrollView, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo } from 'react';
 import { createDiscoverStyles } from './discoverStyles';

@@ -2,6 +2,7 @@ import type { TmdbMediaItem } from '@orion/shared/types';
 import type { TmdbTrailerVideo } from '../trailers/trailerCandidateService';
 import type { GlimpseCatalog, GlimpseReel } from './glimpseModel';
 import { defaultGlimpseFilters, filterGlimpseReels, type GlimpseFilters } from './glimpseBrowse';
+import { deterministicShuffle } from './glimpseIntelligence';
 
 /** Public scene links reviewed 2026-10-12; maintenance evidence is in the Glimpse audit. */
 export const GLIMPSE_SCENE_COLLECTION_VERSION = 2;
@@ -53,8 +54,10 @@ function curatedTitles(filters: GlimpseFilters, query: string): TmdbMediaItem[] 
 }
 
 /** Seed once per context and interleave with catalog titles; replay/overflow stay bounded. */
-export function withGlimpseCuratedTitles(catalog: GlimpseCatalog, filters: GlimpseFilters, query: string): GlimpseCatalog {
-  const seeds = curatedTitles(filters, query);
+export function withGlimpseCuratedTitles(catalog: GlimpseCatalog, filters: GlimpseFilters, query: string, rotationSeed?: number): GlimpseCatalog {
+  const rawSeeds = curatedTitles(filters, query);
+  const seeds = rotationSeed !== undefined && !query.trim() ? deterministicShuffle(rawSeeds, rotationSeed) : rawSeeds;
+  const startOffset = rotationSeed !== undefined && !query.trim() ? 3 + (rotationSeed % 4) : 4;
   let carried: TmdbMediaItem[] = [], remoteMore = true;
   let cached: { page: number; items: TmdbMediaItem[]; hasMore: boolean } | null = null;
   return { async page(page, signal) {
@@ -66,7 +69,7 @@ export function withGlimpseCuratedTitles(catalog: GlimpseCatalog, filters: Glimp
     if (page === 1) seeds.forEach((seed, index) => {
       if (items.some(item => item.id === seed.id && item.media_type === 'movie')) return;
       // Search relevance is applied by the screen after metadata resolves.
-      items.splice(Math.min(items.length, query.trim() ? index : 4 + index * 5), 0, seed);
+      items.splice(Math.min(items.length, query.trim() ? index : startOffset + index * 5), 0, seed);
     });
     const unique = [...new Map(items.map(item => [item.media_type + ':' + item.id, item])).values()];
     carried = unique.slice(40); remoteMore = remote.hasMore;

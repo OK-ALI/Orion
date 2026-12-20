@@ -42,6 +42,7 @@ const expectedSections = [
   'Review a merge or replacement',
   'Disconnect and keep selected collections',
   'Appearance and themes',
+  'App Icon',
   'Performance',
   'Home layout',
   'Accessibility and motion',
@@ -75,6 +76,17 @@ test('Settings Guide uses the approved section order and header-aligned placemen
   assert.deepEqual(h.events.network, []);
 });
 
+
+test('Settings Guide explains every App Icon choice and how to apply or re-pin', () => {
+  const h = renderSettingsGuide();
+  open(h);
+  const heading = h.screen.getByRole('heading', { name: 'App Icon' });
+  const section = heading.parentElement;
+  for (const phrase of ['Orion Classic', 'Orion Nebula', 'Orion Minimal', 'Orion Layer', 'Orion Orbit', 'Orion Infinity',
+    'Active', 'pending choice', 'Apply Icon', 'Android 13', 'launcher controls', 'pin Orion again']) {
+    assert.ok(section.textContent.includes(phrase), phrase);
+  }
+});
 
 test('Settings route hosts exactly one Guide in its existing page-header trailing slot', () => {
   const settingsRoutePath = path.resolve(__dirname, '../app/(tabs)/settings.tsx');

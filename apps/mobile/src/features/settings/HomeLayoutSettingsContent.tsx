@@ -1,16 +1,6 @@
 import React from 'react';
-import {
-  Animated,
-  Modal,
-  PanResponder,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-  type LayoutChangeEvent,
-} from 'react-native';
+import { Animated, Modal, PanResponder, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable, Switch } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { fontSizes, radii, spacing } from '@orion/shared/tokens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

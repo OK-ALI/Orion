@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +8,7 @@ import { radii, spacing } from '@orion/shared/tokens';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { usePerformanceProfile } from '../../context/PerformanceContext';
 import { resolveMotionPolicy } from '../../services/motionPolicy';
+import type { WelcomeRelease } from './welcomeState';
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 const sections: { title: string; copy?: string; items?: [Icon, string, string][] }[] = [
  { title: 'Meet Glimpse', copy: 'Feel a story before you decide what to watch. Move through clips from movies, series and anime, save the moments that catch your attention, and open the whole story in Orion.' },
@@ -18,9 +20,19 @@ const sections: { title: string; copy?: string; items?: [Icon, string, string][]
  { title: 'STAY CONNECTED TO ORION', copy: 'Your voice has a place in Orion. Report a problem, suggest an idea, or share your experience directly from the new Feedback Center. Find it in the sidebar footer after entering Orion.\n\nOrion can include safe technical diagnostics with bug reports, so you do not need to provide technical information yourself. Nothing is sent until you choose Send.', items: [['chatbubble-ellipses-outline', 'Feedback Center', 'Report a Problem · Suggest a Feature · General Feedback. Keep your Orion Feedback IDs in Feedback History and add more information later.']] },
  { title: 'The Final Chapter of Orion', copy: 'Orion 4.0 is the final major feature update to Orion. It brings discovery, playback, offline media, connected devices and now Glimpse into one final major release.\n\nOrion will remain the Orion you know. Version 4.0 is where its feature journey reaches its complete form. Bug fixes, compatibility work, essential maintenance and improvements driven by your feedback may still follow where necessary.' },
 ];
-export default function ReleaseWelcomeScreen({ active, leaving, destination, error, onExit, onExitComplete }: { active: boolean; leaving: boolean; destination: 'glimpse' | 'home'; onExitComplete: () => void; error: boolean; onExit: (destination: 'glimpse' | 'home') => void }) {
+const nextSections = [
+  { title: "A fresh look with Arctic Blue", copy: "Try deep navy accents on a soft, light background. In Appearance Studio, you can preview Arctic Blue before switching or copy its colors into Custom Light and make them your own." },
+  { title: "A new icon for your Home Screen", copy: "Feeling like a change? Head to Settings → App Icon on Android 13 or later. Preview six designs, from Orion Classic to Orion Infinity, and tap Apply Icon when you find your favorite." },
+  { title: "A little help right where you are", copy: "Look for the Guide on Discover, Settings, Library, Downloads, Orion Connect, Feedback, or Glimpse. Highlighted names make it easier to find the controls the Guide is talking about." },
+  { title: "One more episode?", copy: "In Orion Cinema, swipe to find a scene or make subtitles easier to read. If the next episode is already downloaded, Up Next lets you play it right away, let the countdown finish, or stay where you are." },
+  { title: "Your Library, your choice", copy: "Keep your Library on this device with Local Profile, compare your saved copies when Compare Libraries is available, or keep a private backup.\n\nFound a show a friend would love? Tap its share badge in My List and send the Orion file through your usual chat app. Your friend can tap the file and choose Orion if Android offers it, or select it using Import Library in Orion. After a quick preview, Add to My List saves the titles under Shared." },
+] satisfies typeof sections;
+export default function ReleaseWelcomeScreen({ release, active, leaving, destination, error, onExit, onExitComplete }: { release?: WelcomeRelease; active: boolean; leaving: boolean; destination: 'appearance' | 'glimpse' | 'home'; onExitComplete: () => void; error: boolean; onExit: (destination: 'appearance' | 'glimpse' | 'home') => void }) {
  const { theme, preferences, systemReducedMotion } = useOrionTheme();
  const { resolvedProfile } = usePerformanceProfile(); const insets = useSafeAreaInsets(); const { width, height } = useWindowDimensions();
+ const showAppearance = release === '4.1.0';
+ const primaryLabel = showAppearance ? 'Explore Appearance' : 'Explore Glimpse';
+ const releaseSections: typeof sections = showAppearance ? nextSections : sections;
  const compact = width < 380 || height < 700;
  const policy = resolveMotionPolicy(preferences.reducedMotion, systemReducedMotion); const animate = !policy.reduceMotion && resolvedProfile !== 'efficiency';
  const [revealed, setRevealed] = useState<Set<number>>(() => new Set()); const positions = useRef(new Map<number, number>()); const scroll = useRef(0);
@@ -37,26 +49,27 @@ export default function ReleaseWelcomeScreen({ active, leaving, destination, err
   <StatusBar style={theme.dark ? 'light' : 'dark'} />
   <Animated.View style={{flex:1, opacity:exit.interpolate({inputRange:[0,1],outputRange:[1,0]}), transform:animate?[{translateY:exit.interpolate({inputRange:[0,1],outputRange:[0,-spacing[2]]})}]:[]}}><ScrollView contentContainerStyle={[styles.page,{paddingTop:spacing[5],paddingBottom:spacing[5],paddingLeft:insets.left+spacing[4],paddingRight:insets.right+spacing[4]}]} onScroll={event=>reveal(event.nativeEvent.contentOffset.y)} scrollEventThrottle={32}>
    <Animated.View style={{ opacity: animate ? intro : 1, transform: animate ? [{translateY:intro.interpolate({inputRange:[0,1],outputRange:[spacing[3],0]})}] : [] }}>
-    <Text style={[styles.eyebrow,{color:theme.accent}]}>ORION 4.0</Text>
-    <Text accessibilityRole="header" style={{color:theme.text,fontFamily:'Outfit',fontSize:compact?32:width>600?56:40,lineHeight:compact?40:width>600?64:48,marginTop:spacing[3]}}>A New Way to Discover.</Text>
-    <Text style={[styles.copy,{color:theme.textSecondary}]}>{compact ? 'Orion 4.0 brings Glimpse to movies, series and anime—one clip at a time.' : 'Orion 4.0 brings Glimpse into your media universe—a faster, more visual way to discover movies, series and anime worth watching.'}</Text>
-    <Text style={[styles.copy,{color:theme.accent}]}>The final major update to Orion.</Text>
-    <Animated.View style={{opacity:animate?hero:1,transform:animate?[{scale:hero.interpolate({inputRange:[0,1],outputRange:[0.985,1]})}]:[]}}><View accessible accessibilityLabel="Illustration of a Glimpse clip with Like and Details" style={[styles.hero,{backgroundColor:theme.elevated,borderColor:theme.border,shadowColor:theme.accent,shadowOpacity:resolvedProfile==='quality'?0.2:0,shadowRadius:spacing[5]}]}>
-     <View importantForAccessibility="no-hide-descendants" style={[styles.visual,{backgroundColor:theme.accentSoft,minHeight:compact?spacing[5]*3:180,padding:compact?spacing[3]:spacing[5]}]}><Ionicons name="sparkles-outline" color={theme.accent} size={compact?36:56}/><Text style={[styles.eyebrow,{color:theme.accent,marginTop:spacing[3]}]}>A MOMENT. A WHOLE STORY.</Text></View>
-     <Text style={[heading,{padding:spacing[3]}]}>Glimpse</Text>
-     <View style={[styles.row,{padding:spacing[3]}]}><Ionicons name="heart-outline" size={24} color={theme.accent}/><Text style={{color:theme.text,fontFamily:'Inter'}}>Like</Text><Text style={{color:theme.accent,fontFamily:'Inter'}}>Details →</Text></View>
+    <Text style={[styles.eyebrow,{color:theme.accent}]}>{showAppearance ? 'ORION 4.1' : 'ORION 4.0'}</Text>
+    <Text accessibilityRole="header" style={{color:theme.text,fontFamily:'Outfit',fontSize:compact?32:width>600?56:40,lineHeight:compact?40:width>600?64:48,marginTop:spacing[3]}}>{showAppearance ? 'Welcome to Orion 4.1' : 'A New Way to Discover.'}</Text>
+    <Text style={[styles.copy,{color:theme.textSecondary}]}>{showAppearance ? "Glad you’re here. Give Orion a look that feels like yours, settle in with a downloaded show, and find help right where you need it." : compact ? 'Orion 4.0 brings Glimpse to movies, series and anime—one clip at a time.' : 'Orion 4.0 brings Glimpse into your media universe—a faster, more visual way to discover movies, series and anime worth watching.'}</Text>
+    {!showAppearance && <Text style={[styles.copy,{color:theme.accent}]}>The final major update to Orion.</Text>}
+    <Animated.View style={{opacity:animate?hero:1,transform:animate?[{scale:hero.interpolate({inputRange:[0,1],outputRange:[0.985,1]})}]:[]}}><View accessible accessibilityLabel={showAppearance ? 'Illustration of Arctic Blue in Appearance Studio' : 'Illustration of a Glimpse clip with Like and Details'} style={[styles.hero,{backgroundColor:theme.elevated,borderColor:theme.border,shadowColor:theme.accent,shadowOpacity:resolvedProfile==='quality'?0.2:0,shadowRadius:spacing[5]}]}>
+     <View importantForAccessibility="no-hide-descendants" style={[styles.visual,{backgroundColor:theme.accentSoft,minHeight:compact?spacing[5]*3:180,padding:compact?spacing[3]:spacing[5]}]}><Ionicons name={showAppearance ? 'color-palette-outline' : 'sparkles-outline'} color={theme.accent} size={compact?36:56}/><Text style={[styles.eyebrow,{color:theme.accent,marginTop:spacing[3]}]} >{showAppearance ? 'ARCTIC BLUE' : 'A MOMENT. A WHOLE STORY.'}</Text></View>
+     <Text style={[heading,{padding:spacing[3]}]} >{showAppearance ? 'Appearance Studio' : 'Glimpse'}</Text>
+     <View style={[styles.row,{padding:spacing[3]}]}><Ionicons name={showAppearance ? 'color-palette-outline' : 'heart-outline'} size={24} color={theme.accent}/><Text style={{color:theme.text,fontFamily:'Inter'}}>{showAppearance ? 'Preview themes' : 'Like'}</Text><Text style={{color:theme.accent,fontFamily:'Inter'}}>{showAppearance ? 'Custom palettes' : 'Details →'}</Text></View>
     </View></Animated.View>
    </Animated.View>
-   {sections.map((section,id)=><Reveal key={section.title} visible={active && (!animate || revealed.has(id))} animate={animate} duration={policy.duration(260)} onLayout={y=>{positions.current.set(id,y);reveal(scroll.current);}}>
+   {showAppearance && <Text accessibilityRole="header" style={[heading, { marginTop: spacing[5] }]}>What’s new in Orion 4.1</Text>}
+   {releaseSections.map((section,id)=><Reveal key={section.title} visible={active && (!animate || revealed.has(id))} animate={animate} duration={policy.duration(260)} onLayout={y=>{positions.current.set(id,y);reveal(scroll.current);}}>
     <Text accessibilityRole="header" style={heading}>{section.title}</Text>
     {section.items?.map(([icon,title,copy])=><View key={title} style={[styles.card,{backgroundColor:theme.elevated,borderColor:theme.border}]}><Ionicons accessible={false} name={icon} size={24} color={theme.accent}/><View style={{flex:1,minWidth:0}}><Text style={{color:theme.text,fontFamily:'Outfit',fontSize:20}}>{title}</Text><Text style={[styles.copy,{color:theme.textSecondary}]}>{copy}</Text></View></View>)}
     {!!section.copy&&<Text style={[styles.copy,{color:theme.textSecondary}]}>{section.copy}</Text>}
    </Reveal>)}
    {error&&<Text accessibilityRole="alert" style={[styles.copy,{color:theme.accent}]}>We couldn’t save your choice. Please try again.</Text>}
-   <Pressable accessibilityRole="button" accessibilityLabel="Explore Glimpse" disabled={leaving} onPress={()=>onExit('glimpse')} style={({pressed})=>[styles.button,{backgroundColor:theme.accent,opacity:pressed||leaving?0.75:1}]}><Text style={{fontFamily:'Outfit',fontSize:20,color:theme.onAccent}}>Explore Glimpse →</Text></Pressable>
+   <Pressable accessibilityRole="button" accessibilityLabel={primaryLabel} disabled={leaving} onPress={()=>onExit(showAppearance ? 'appearance' : 'glimpse')} style={({pressed})=>[styles.button,{backgroundColor:theme.accent,opacity:pressed||leaving?0.75:1}]}><Text style={{fontFamily:'Outfit',fontSize:20,color:theme.onAccent}}>{primaryLabel} →</Text></Pressable>
    <Pressable accessibilityRole="button" accessibilityLabel="Continue to Orion" disabled={leaving} onPress={()=>onExit('home')} style={({pressed})=>[styles.button,{borderWidth:1,borderColor:theme.border,backgroundColor:theme.elevated,opacity:pressed||leaving?0.75:1}]}><Text style={{fontFamily:'Outfit',fontSize:20,color:theme.text}}>Continue to Orion</Text></Pressable>
   </ScrollView></Animated.View>
-  {leaving && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,{alignItems:'center',justifyContent:'center',opacity:exit}]}><Ionicons accessible={false} name={destination==='glimpse'?'sparkles-outline':'planet-outline'} color={theme.accent} size={48}/><Text accessibilityRole="header" style={[heading,{marginTop:spacing[3]}]}>{destination==='glimpse'?'Glimpse':'Orion'}</Text></Animated.View>}
+  {leaving && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,{alignItems:'center',justifyContent:'center',opacity:exit}]}><Ionicons accessible={false} name={destination === 'appearance' ? 'color-palette-outline' : destination === 'glimpse' ? 'sparkles-outline' : 'planet-outline'} color={theme.accent} size={48}/><Text accessibilityRole="header" style={[heading,{marginTop:spacing[3]}]}>{destination === 'appearance' ? 'Appearance' : destination === 'glimpse' ? 'Glimpse' : 'Orion'}</Text></Animated.View>}
  </View>;
 }
 function Reveal({visible,animate,duration,onLayout,children}:{visible:boolean;animate:boolean;duration:number;onLayout:(y:number)=>void;children:React.ReactNode}) {

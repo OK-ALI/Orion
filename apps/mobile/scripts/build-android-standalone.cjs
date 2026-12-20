@@ -801,6 +801,22 @@ try {
   ensureOrionUpdatePackageRegistration();
   ensureDirectUpdateManifest();
   ensureExpoRuntimeUpdatesRetired();
+  const libraryExchange = spawnSync(process.execPath, [
+    path.join(projectDirectory, "plugins", "orionLibraryExchangeAndroid.cjs"),
+    androidDirectory,
+  ], { stdio: "inherit", shell: false });
+  if (libraryExchange.error || libraryExchange.status !== 0) {
+    throw new Error("Unable to prepare Android Library Exchange: " +
+      (libraryExchange.error?.message ?? `helper exit ${libraryExchange.status}`));
+  }
+  const appIcon = spawnSync(process.execPath, [
+    path.join(projectDirectory, "plugins", "orionAppIconAndroid.cjs"),
+    androidDirectory,
+  ], { stdio: "inherit", shell: false });
+  if (appIcon.error || appIcon.status !== 0) {
+    throw new Error("Unable to prepare Android App Icon: " +
+      (appIcon.error?.message ?? ("helper exit " + appIcon.status)));
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);

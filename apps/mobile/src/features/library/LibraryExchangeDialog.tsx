@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, DeviceEventEmitter, FlatList, Image, NativeModules, Platform, Pressable, Text, View } from 'react-native';
+import { Animated, AppState, DeviceEventEmitter, FlatList, Image, NativeModules, Platform, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { imgUrl, tmdbFetch } from '@orion/shared/api';
 import type { PortableMyListItemV1 } from '@orion/shared/types';
 import { useRouter } from 'expo-router';

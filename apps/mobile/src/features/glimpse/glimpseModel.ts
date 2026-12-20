@@ -20,6 +20,10 @@ export interface GlimpseReel {
   posterPath: string | null;
   year: string | null;
   catalog?: GlimpseTitleMetadata;
+  sourceKind?: 'scene' | 'clip' | 'teaser' | 'featurette' | 'trailer';
+  official?: boolean;
+  channel?: string;
+  reason?: string;
 }
 export interface GlimpseVideoSource {
   candidates(item: TmdbMediaItem, signal: AbortSignal): Promise<GlimpseReel[]>;

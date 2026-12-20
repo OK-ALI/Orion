@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet, Animated, Pressable, FlatList, LayoutAnimation, Platform, UIManager } from 'react-native';
+import { View, Text, StyleSheet, Animated, FlatList, LayoutAnimation, Platform, UIManager } from 'react-native';
+import { Pressable } from '../../src/components/TouchFeedbackControls';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { imgUrl, fetchPersonDetails } from '@orion/shared/api';

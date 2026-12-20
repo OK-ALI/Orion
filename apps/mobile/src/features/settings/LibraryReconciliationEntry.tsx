@@ -1,6 +1,7 @@
 import type { LibraryOperationStage } from '../account/accountRetirementDiagnostics';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { useOrionAccount } from '../../context/AccountContext';

@@ -1,14 +1,16 @@
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { MeasuredScrubber } from './MeasuredScrubber';
 
 type Props = { controller: any; theme: any; isLandscape: boolean; legacyStyles: any };
 type Command = (action: string, value?: unknown) => Promise<any>;
 
-function RemoteAction({ action, icon, label, value, disabled = false, pending, command, styles, theme }: any) {
+function RemoteAction({ action, icon, label, value, disabled = false, pending, command, styles, theme, feedback }: any) {
   return (
     <Pressable
+      feedback={feedback}
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled || pending}
@@ -62,7 +64,7 @@ function formatContextTitle(route?: string): string {
 
 function PlaybackPanel({ playback, capabilities, controller, controllerActive, pendingActions, command, styles, theme, legacyStyles }: any) {
   const action = (props: any) => (
-    <RemoteAction {...props} disabled={!controllerActive || props.disabled} pending={pendingActions.has(props.action)} command={command} styles={styles} theme={theme} />
+    <RemoteAction {...props} feedback="none" disabled={!controllerActive || props.disabled} pending={pendingActions.has(props.action)} command={command} styles={styles} theme={theme} />
   );
   if (!playback.hasMedia) {
     return (
@@ -425,8 +427,8 @@ export function UnifiedRemoteSurface({ controller, theme, isLandscape, legacySty
         {controller.remoteError ? <Text style={styles.error}>{controller.remoteError}</Text> : null}
       </View>
       <Modal visible={showMore && isActiveController} transparent animationType="fade" onRequestClose={() => setShowMore(false)}>
-        <Pressable style={styles.scrim} onPress={() => setShowMore(false)}>
-          <Pressable style={styles.sheet} onPress={(event) => event.stopPropagation()}>
+        <Pressable feedback="none" style={styles.scrim} onPress={() => setShowMore(false)}>
+          <Pressable feedback="none" style={styles.sheet} onPress={(event) => event.stopPropagation()}>
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>Remote tools</Text>
               <Pressable onPress={() => setShowMore(false)}>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { imgUrl } from '@orion/shared/api';
@@ -7,6 +8,7 @@ import { fontFamilies, radii, spacing } from '@orion/shared/tokens';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import { glimpseActionLabel, type GlimpseReel } from './glimpseModel';
+import { sourceKindLabel } from './glimpseIntelligence';
 import { GlimpseAmbientFrame } from './GlimpseAmbientFrame';
 import type { GlimpsePalette } from './GlimpseAmbientSampler';
 import type { PerformanceProfileId } from '../../services/performanceProfiles';
@@ -48,7 +50,7 @@ export function GlimpseStage({ reel, active, selected, unavailable, failed, fail
       {selected && !!copy && <View pointerEvents={failed && !unavailable ? 'auto' : 'none'} style={[styles.message, { backgroundColor: theme.background }]}>
         <Text accessibilityLiveRegion="polite" style={[styles.status, { color: theme.text }]}>{copy}</Text>
         {failed && !unavailable && <View style={styles.failureActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Retry this clip" onPress={onRetry} style={[styles.failureButton, { borderColor: theme.border }]}>
+          <Pressable feedback="none" accessibilityRole="button" accessibilityLabel="Retry this clip" onPress={onRetry} style={[styles.failureButton, { borderColor: theme.border }]}>
             <Text style={{ color: theme.text }}>Retry</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Open clip in YouTube" onPress={onOpenYouTube} style={[styles.failureButton, { borderColor: theme.border, backgroundColor: theme.accentSoft }]}>
@@ -58,8 +60,8 @@ export function GlimpseStage({ reel, active, selected, unavailable, failed, fail
       </View>}
     </View>
     {compact ? <ScrollView style={styles.landscapeMetadata} contentContainerStyle={[styles.metadata, { backgroundColor: theme.elevated }]}>
-      <Text style={[styles.kind, { color: theme.accent }]}>
-        {reel.media.isAnime ? 'ANIME' : reel.media.mediaType === 'movie' ? 'MOVIE' : 'SERIES'}{reel.year ? ' · ' + reel.year : ''} · {reel.video.type}
+      <Text numberOfLines={1} style={[styles.kind, { color: theme.accent }]}>
+        {reel.media.isAnime ? 'ANIME' : reel.media.mediaType === 'movie' ? 'MOVIE' : 'SERIES'}{reel.year ? ' · ' + reel.year : ''} · {sourceKindLabel(reel.sourceKind, reel.video.type)}{reel.reason ? ' · ' + reel.reason : ''}
       </Text>
       <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, { color: theme.text }]}>{reel.title}</Text>
       <Text numberOfLines={1} style={[styles.clipTitle, { color: theme.textSecondary }]}>{reel.clipTitle}</Text>
@@ -69,7 +71,7 @@ export function GlimpseStage({ reel, active, selected, unavailable, failed, fail
           style={[styles.iconAction, { borderColor: theme.border, backgroundColor: liked ? theme.accentSoft : 'transparent', opacity: likesUnavailable ? 0.5 : 1 }]}>
           <Ionicons name={liked ? 'heart' : 'heart-outline'} color={liked ? theme.accent : theme.text} size={20} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={muted ? 'Unmute clip' : 'Mute clip'}
+        <Pressable feedback="none" accessibilityRole="button" accessibilityLabel={muted ? 'Unmute clip' : 'Mute clip'}
           accessibilityState={{ disabled: !active }} disabled={!active} onPress={onMute}
           style={[styles.iconAction, { borderColor: theme.border, opacity: active ? 1 : 0.5 }]}>
           <Ionicons name={muted ? 'volume-mute-outline' : 'volume-high-outline'} color={theme.text} size={20} />
@@ -81,8 +83,8 @@ export function GlimpseStage({ reel, active, selected, unavailable, failed, fail
         </Pressable>
       </View>
 </ScrollView> :     <View style={[styles.metadata, { backgroundColor: theme.elevated }]}>
-      <Text style={[styles.kind, { color: theme.accent }]}>
-        {reel.media.isAnime ? 'ANIME' : reel.media.mediaType === 'movie' ? 'MOVIE' : 'SERIES'}{reel.year ? ' · ' + reel.year : ''} · {reel.video.type}
+      <Text numberOfLines={1} style={[styles.kind, { color: theme.accent }]}>
+        {reel.media.isAnime ? 'ANIME' : reel.media.mediaType === 'movie' ? 'MOVIE' : 'SERIES'}{reel.year ? ' · ' + reel.year : ''} · {sourceKindLabel(reel.sourceKind, reel.video.type)}{reel.reason ? ' · ' + reel.reason : ''}
       </Text>
       <Text accessibilityRole="header" numberOfLines={2} style={[styles.title, { color: theme.text }]}>{reel.title}</Text>
       <Text numberOfLines={1} style={[styles.clipTitle, { color: theme.textSecondary }]}>{reel.clipTitle}</Text>
@@ -92,7 +94,7 @@ export function GlimpseStage({ reel, active, selected, unavailable, failed, fail
           style={[styles.iconAction, { borderColor: theme.border, backgroundColor: liked ? theme.accentSoft : 'transparent', opacity: likesUnavailable ? 0.5 : 1 }]}>
           <Ionicons name={liked ? 'heart' : 'heart-outline'} color={liked ? theme.accent : theme.text} size={20} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={muted ? 'Unmute clip' : 'Mute clip'}
+        <Pressable feedback="none" accessibilityRole="button" accessibilityLabel={muted ? 'Unmute clip' : 'Mute clip'}
           accessibilityState={{ disabled: !active }} disabled={!active} onPress={onMute}
           style={[styles.iconAction, { borderColor: theme.border, opacity: active ? 1 : 0.5 }]}>
           <Ionicons name={muted ? 'volume-mute-outline' : 'volume-high-outline'} color={theme.text} size={20} />

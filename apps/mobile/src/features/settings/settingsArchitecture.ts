@@ -4,6 +4,7 @@ export type MobileSettingsSectionStatus = 'active' | 'reserved';
 export type MobileSettingsSectionId =
   | 'account'
   | 'appearance'
+  | 'app-icon'
   | 'performance'
   | 'home'
   | 'sync'
@@ -27,6 +28,7 @@ export interface MobileSettingsSectionDefinition {
 export const MOBILE_SETTINGS_SECTIONS: readonly MobileSettingsSectionDefinition[] = [
   { id: 'account', label: 'Account', status: 'active' },
   { id: 'appearance', label: 'Appearance', status: 'active' },
+  { id: 'app-icon', label: 'App Icon', status: 'active' },
   { id: 'performance', label: 'Performance', status: 'active' },
   { id: 'home', label: 'Home', status: 'active' },
   { id: 'sync', label: 'Sync', status: 'reserved' },

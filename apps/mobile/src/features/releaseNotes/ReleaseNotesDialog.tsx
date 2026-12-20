@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, View } from 'react-native';
+import { Text } from '../../components/TouchFeedbackControls';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { OrionContentDialog } from '../feedback/OrionContentDialog';
 import { parseReleaseNotes, safeNoteLink, type ReleaseDocument } from './releaseNotesModel';

@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { Pressable } from './TouchFeedbackControls';
 import { text, accent, spacing, fontSizes, fontFamilies } from '@orion/shared/tokens';
 import { Ionicons } from '@expo/vector-icons';
 

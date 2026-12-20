@@ -82,6 +82,18 @@ export const SETTINGS_GUIDE = {
       ],
     },
     {
+      id: 'app-icon',
+      title: 'App Icon',
+      body: [
+        plain('In Settings → '), accent('App Icon'), plain(', choose from six identities: '),
+        strong('Classic'), plain(', '), strong('Nebula'), plain(', '), strong('Minimal'), plain(', '),
+        strong('Layer'), plain(', '), strong('Orbit'), plain(' and '), strong('Infinity'),
+        plain('. Your selection updates the launcher icon, in-app startup branding and the status-bar notification icon mask.'),
+        plain('\n\nAndroid fixes the app’s base icon for OS-owned surfaces such as Settings → Apps and Samsung One UI’s left notification-panel badge, so those surfaces display '),
+        strong('Orion Classic'), plain('.'),
+      ],
+    },
+    {
       id: 'performance',
       title: 'Performance',
       body: [
@@ -113,6 +125,7 @@ export const SETTINGS_GUIDE = {
       title: 'Accessibility and motion',
       body: [
         plain('Turn on '), accent('Reduced motion'), plain(' to reduce decorative transitions while keeping important state changes clear. Orion also considers your device’s system-level reduced-motion setting when deciding whether to use motion.'),
+        plain('\n\nTurn on '), accent('Touch feedback'), plain(' for subtle Android tap, switch and section-crossing feedback. Startup and video players stay silent.'),
       ],
     },
     {
@@ -159,6 +172,9 @@ export const SETTINGS_GUIDE = {
         plain('\n• '), accent('Auto-advance'), plain(' — moves to the next reel when the current clip ends.'),
         plain('\n• '), accent('Ambient glow'), plain(' — lets clip colors glow around the screen edges, uses artwork when clip colors are unavailable, and is off in Efficiency mode.'),
         plain('\n• '), accent('Remember my place'), plain(' — restores your last tab and clip when you reopen Glimpse.'),
+        plain('\n• '), accent('Smart recommendations'), plain(' — ranks upcoming Discover clips from your Likes and session pacing on this device. Active when Discover sort is set to '), strong('Manual'), plain('.'),
+        plain('\n• '), accent('Use my Library'), plain(' — optionally boosts titles in My List and shows fewer whole titles already marked watched (requires Smart recommendations).'),
+        plain('\n• '), accent('Prioritize scenes & clips'), plain(' — places authentic movie scenes and clips ahead of official trailers; turn it off for a balanced mix.'),
       ],
     }] : []),
   ],

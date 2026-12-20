@@ -1,0 +1,554 @@
+{
+  "package": "com.okali.orion",
+  "target": "com.okali.orion.MainActivity",
+  "default": "classic",
+  "identities": [
+    {
+      "id": "classic",
+      "suffix": "LauncherClassic",
+      "icon": "orion_app_icon_classic"
+    },
+    {
+      "id": "nebula",
+      "suffix": "LauncherNebula",
+      "icon": "orion_app_icon_nebula"
+    },
+    {
+      "id": "minimal",
+      "suffix": "LauncherMinimal",
+      "icon": "orion_app_icon_minimal"
+    },
+    {
+      "id": "layer",
+      "suffix": "LauncherLayer",
+      "icon": "orion_app_icon_layer"
+    },
+    {
+      "id": "orbit",
+      "suffix": "LauncherOrbit",
+      "icon": "orion_app_icon_orbit"
+    },
+    {
+      "id": "infinity",
+      "suffix": "LauncherInfinity",
+      "icon": "orion_app_icon_infinity"
+    }
+  ],
+  "files": [
+    {
+      "path": "drawable/orion_app_icon_background.xml",
+      "sha256": "6a6f3d6d8f0e41823f56c2971e1534601f2925ea5edbd21548eee94c15c32772",
+      "bytes": 179
+    },
+    {
+      "path": "drawable-hdpi/orion_app_icon_classic_foreground.png",
+      "sha256": "87a1826a11b5e408afc1f94735d79d9ce9598b2925dd3daac7bd157c7eee2ce9",
+      "bytes": 8445
+    },
+    {
+      "path": "drawable-hdpi/orion_app_icon_infinity_foreground.png",
+      "sha256": "b6efbc1d5ef649d10766e52d87bf933f588e4a60b6be25ba0817c7b604875f0e",
+      "bytes": 8243
+    },
+    {
+      "path": "drawable-hdpi/orion_app_icon_layer_foreground.png",
+      "sha256": "68b3fd90dd75f14527ed300008b8915b6cde355498e151d511ca423506ef044f",
+      "bytes": 9172
+    },
+    {
+      "path": "drawable-hdpi/orion_app_icon_minimal_foreground.png",
+      "sha256": "e5e6891909a7cd336856fed0ac8a815c842096a76f36a985cb8f33f4856feaef",
+      "bytes": 6186
+    },
+    {
+      "path": "drawable-hdpi/orion_app_icon_nebula_foreground.png",
+      "sha256": "770c47550eb47adf5f0ac393399a41f2737b47997b289ca805168d37f3cf11a7",
+      "bytes": 21566
+    },
+    {
+      "path": "drawable-hdpi/orion_app_icon_orbit_foreground.png",
+      "sha256": "0e60f5c5beff6de3f299808eeff0e3cc40534f5c301f9e915565d0cd87a4ab68",
+      "bytes": 10677
+    },
+    {
+      "path": "drawable-mdpi/orion_app_icon_classic_foreground.png",
+      "sha256": "7fe552af2d58e6b38cf985108866f586b1ae245f663508b7e552e228c99c49a3",
+      "bytes": 4574
+    },
+    {
+      "path": "drawable-mdpi/orion_app_icon_infinity_foreground.png",
+      "sha256": "4912d23b435957b14e00efaffe2ae93a24a8c14531f92295be8376011a956173",
+      "bytes": 4497
+    },
+    {
+      "path": "drawable-mdpi/orion_app_icon_layer_foreground.png",
+      "sha256": "180235ae793f7dd39c34a48c6f7f1756c2e1dd7e5cc1cd08035bb83a913b11b7",
+      "bytes": 4964
+    },
+    {
+      "path": "drawable-mdpi/orion_app_icon_minimal_foreground.png",
+      "sha256": "60c3654901f1a02f28f058d4f1be50735f9d1deef3a992837360c7cd082bc365",
+      "bytes": 3432
+    },
+    {
+      "path": "drawable-mdpi/orion_app_icon_nebula_foreground.png",
+      "sha256": "90dbfb9149bff45caef6a5f6c5ffbfdb2664c60f99b361a2278ec7e8e77cf7dc",
+      "bytes": 10628
+    },
+    {
+      "path": "drawable-mdpi/orion_app_icon_orbit_foreground.png",
+      "sha256": "afc45a2d82dc6feed68e5ade2ad4ad6f6d5603195327720f0c4dd9a174d969ac",
+      "bytes": 5914
+    },
+    {
+      "path": "drawable-xhdpi/orion_app_icon_classic_foreground.png",
+      "sha256": "e5edfd795093e7ab3690188d019eb2b37f2d438e437eed21830b744afe4f8aa3",
+      "bytes": 13331
+    },
+    {
+      "path": "drawable-xhdpi/orion_app_icon_infinity_foreground.png",
+      "sha256": "a01f7a3dcc2e3d900da25e3534cf19a635e7b766a27e440dda54150c82ab6396",
+      "bytes": 12656
+    },
+    {
+      "path": "drawable-xhdpi/orion_app_icon_layer_foreground.png",
+      "sha256": "ad9f75e33404aeefabfd6fcb396e774605095240681f1235788f211b9d80c946",
+      "bytes": 14325
+    },
+    {
+      "path": "drawable-xhdpi/orion_app_icon_minimal_foreground.png",
+      "sha256": "75240dae98a1a5e0a93e5f6188fb0f32431f00e1f2b6ffb07a16e290db00ee87",
+      "bytes": 9217
+    },
+    {
+      "path": "drawable-xhdpi/orion_app_icon_nebula_foreground.png",
+      "sha256": "4e02a13ed248027fc84f432b10d45b94fb98c9ae0767dc62b5282f99964a2f23",
+      "bytes": 35748
+    },
+    {
+      "path": "drawable-xhdpi/orion_app_icon_orbit_foreground.png",
+      "sha256": "60a11be21b9621d110115b05b374f72a5e3573698510791037ee889b74689c42",
+      "bytes": 16235
+    },
+    {
+      "path": "drawable-xxhdpi/orion_app_icon_classic_foreground.png",
+      "sha256": "f39cef9004d3ddb9566be4de55076a388516c11bf4fa401ded28f2d9782851cc",
+      "bytes": 25395
+    },
+    {
+      "path": "drawable-xxhdpi/orion_app_icon_infinity_foreground.png",
+      "sha256": "4c3559ef0817f6f0b8b461f691be765d94d45685f2af758d3a64ae08f9e98104",
+      "bytes": 23539
+    },
+    {
+      "path": "drawable-xxhdpi/orion_app_icon_layer_foreground.png",
+      "sha256": "8156bf7267203a7c8d3951eea58363145aea65a86d82ae2bced0a802ea98eeb8",
+      "bytes": 27379
+    },
+    {
+      "path": "drawable-xxhdpi/orion_app_icon_minimal_foreground.png",
+      "sha256": "94c816b71f10c80e789f2c710217edf2dfcd18296ae803034d4b3e6a9f7ea9e5",
+      "bytes": 16748
+    },
+    {
+      "path": "drawable-xxhdpi/orion_app_icon_nebula_foreground.png",
+      "sha256": "725a78bf036aad7487399b6f64bc1d168eb39af0a820c1f37c4410752ec8b257",
+      "bytes": 73018
+    },
+    {
+      "path": "drawable-xxhdpi/orion_app_icon_orbit_foreground.png",
+      "sha256": "ce02fae917704443915c1a428dffc995c554d7091bca5fef8e8238662fe49d85",
+      "bytes": 30373
+    },
+    {
+      "path": "drawable-xxxhdpi/orion_app_icon_classic_foreground.png",
+      "sha256": "cf4a29fc0541964d9932978dd6339e554cb5d46d75c529a896757bfdb4e90840",
+      "bytes": 39655
+    },
+    {
+      "path": "drawable-xxxhdpi/orion_app_icon_infinity_foreground.png",
+      "sha256": "508ce389855ecbeb7c915f6594497eb358885474c483ef13feb10a2642653e52",
+      "bytes": 36595
+    },
+    {
+      "path": "drawable-xxxhdpi/orion_app_icon_layer_foreground.png",
+      "sha256": "3bcb75c0974a7954b8ed044cdd9283a486ea00764bbed84a4879fdeab08ba902",
+      "bytes": 43984
+    },
+    {
+      "path": "drawable-xxxhdpi/orion_app_icon_minimal_foreground.png",
+      "sha256": "746c739b2b618f06ee377e97fa7645def4db8306eda4c742330e27d9025de7ea",
+      "bytes": 25750
+    },
+    {
+      "path": "drawable-xxxhdpi/orion_app_icon_nebula_foreground.png",
+      "sha256": "cc644273653e3de9517417d783e1b86f573f6be0553aeba7704c6dd45cc6dca5",
+      "bytes": 121666
+    },
+    {
+      "path": "drawable-xxxhdpi/orion_app_icon_orbit_foreground.png",
+      "sha256": "597f160419d595ee0d91717c596cd8e66112188f81de33849325391ce4f23f42",
+      "bytes": 48493
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_classic.xml",
+      "sha256": "6b384afefff14d02d6ae32671755028f2c7d8684ebd27541a98615a82d8d4d58",
+      "bytes": 287
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_classic_round.xml",
+      "sha256": "6b384afefff14d02d6ae32671755028f2c7d8684ebd27541a98615a82d8d4d58",
+      "bytes": 287
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_infinity.xml",
+      "sha256": "a04f84867af93ae87a4d5f57f8da4490a52aeb419581543d9556ca5adc513956",
+      "bytes": 288
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_infinity_round.xml",
+      "sha256": "a04f84867af93ae87a4d5f57f8da4490a52aeb419581543d9556ca5adc513956",
+      "bytes": 288
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_layer.xml",
+      "sha256": "c949fff320656da505e7eb20e1785a7fceb87a88295807eafe17104aefda1b77",
+      "bytes": 285
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_layer_round.xml",
+      "sha256": "c949fff320656da505e7eb20e1785a7fceb87a88295807eafe17104aefda1b77",
+      "bytes": 285
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_minimal.xml",
+      "sha256": "a08519dc81b8628d69048fe08941deb1cc05b2705685c7032a4ce186b2c27415",
+      "bytes": 287
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_minimal_round.xml",
+      "sha256": "a08519dc81b8628d69048fe08941deb1cc05b2705685c7032a4ce186b2c27415",
+      "bytes": 287
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_nebula.xml",
+      "sha256": "d51e7e08592b77fe137a392b4ad20f766bce274c9fb6019e40303956e684ded6",
+      "bytes": 286
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_nebula_round.xml",
+      "sha256": "d51e7e08592b77fe137a392b4ad20f766bce274c9fb6019e40303956e684ded6",
+      "bytes": 286
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_orbit.xml",
+      "sha256": "4ab9f0b080ab855101acde7f818c9903cee05a8dacbd4799cf823b9fe8daaab8",
+      "bytes": 285
+    },
+    {
+      "path": "mipmap-anydpi-v26/orion_app_icon_orbit_round.xml",
+      "sha256": "4ab9f0b080ab855101acde7f818c9903cee05a8dacbd4799cf823b9fe8daaab8",
+      "bytes": 285
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_classic.png",
+      "sha256": "5f358f744ffa60b248cc759c0d562a945ebf37667de4a14a3953d01b7fb07647",
+      "bytes": 5343
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_classic_round.png",
+      "sha256": "a6ad1c34318f1a7cadb974515baca0f25468c16ba197745772ce184cb195e5db",
+      "bytes": 5815
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_infinity.png",
+      "sha256": "1c9e313262018ee80201205986078b60d64701c6ffcf6c458ddb5f90531b4fe5",
+      "bytes": 4740
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_infinity_round.png",
+      "sha256": "e021e7a4995ef4d0d398d89900f03bf10eb0c819f7b328940fcc9b4a6862f7e7",
+      "bytes": 5284
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_layer.png",
+      "sha256": "c9178ea0f5c7bdad4cb7ee0677e1bdf959c7260207ac9364b386ad1a39b774a8",
+      "bytes": 5127
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_layer_round.png",
+      "sha256": "8d894e143fe01277210a8b422910af4e4ad0cf538189b592f5893c3d95275d7a",
+      "bytes": 5587
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_minimal.png",
+      "sha256": "c77acf29aaa4d1f3dd18ff2daea5188356005272422f7a728c48d7dcc279596e",
+      "bytes": 4273
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_minimal_round.png",
+      "sha256": "2dcebf85ef88cf901dc7e26311bc3485298c13420299051e6b6b2298fa6c1678",
+      "bytes": 4690
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_nebula.png",
+      "sha256": "9380fc4ba34ffc0adec2a9df245a6e8bab0138b38e754f8f1fd19df1b923e96f",
+      "bytes": 10164
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_nebula_round.png",
+      "sha256": "e74ff75fa33a5f3833ac548484d1901e35b30e1f608a85534f6fe001958f5b93",
+      "bytes": 10515
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_orbit.png",
+      "sha256": "ef086a9b589a04042d3c2fb371ea4ef37e2f20fe3055227c4ef8f4c45976cc7f",
+      "bytes": 6004
+    },
+    {
+      "path": "mipmap-hdpi/orion_app_icon_orbit_round.png",
+      "sha256": "b0a213b5708491b4dc21c0d41fc898f406e05e49f1fe638e97cb325384a8eaba",
+      "bytes": 6367
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_classic.png",
+      "sha256": "2abc0dad399db9d248e5fc07bcb9c0664219b25a86b38297188ccdbc37dc311e",
+      "bytes": 3039
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_classic_round.png",
+      "sha256": "64df34b645fc35084ddd1386fd7412feea6c13c612561f5d10ee8e6065635d91",
+      "bytes": 3380
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_infinity.png",
+      "sha256": "6531bb3f5ee16c249e08fafe4de5db1655a717dd5f739d3c7932caaffb44637c",
+      "bytes": 2757
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_infinity_round.png",
+      "sha256": "7e1a7dc5321aaa0567e5f5b34a0245b8814d2491e27db1c5671f50a223e51151",
+      "bytes": 3076
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_layer.png",
+      "sha256": "e64f1dd99d7347857cc136d61f8b3f8843b15af97b844a8a95bdf119bbb7bbc2",
+      "bytes": 2882
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_layer_round.png",
+      "sha256": "b9aae0c7e44f3e393857c868a6b3536c2fc88db44e109b2d5969c3d9909405eb",
+      "bytes": 3173
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_minimal.png",
+      "sha256": "bc64659a375d49e189c833f0b85411c13df85292870c0544d9b4da28b682fed7",
+      "bytes": 2638
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_minimal_round.png",
+      "sha256": "d0f6a66a93175e080e6d118828dc1f3c63972c7b70568de223acfd663ff60ff0",
+      "bytes": 2919
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_nebula.png",
+      "sha256": "b60604a81ead1f96c443f79984d7013b6d388971dd4338e4e8da16c7c35e9bc2",
+      "bytes": 5179
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_nebula_round.png",
+      "sha256": "643466f800d90b489e5066f3d94a31a332d708daccc726412e0270f44b6afeee",
+      "bytes": 5302
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_orbit.png",
+      "sha256": "427dda5684f1681692e1e62736ab9bee5e687dc43a655f4f4648cba6aac1b6d5",
+      "bytes": 3436
+    },
+    {
+      "path": "mipmap-mdpi/orion_app_icon_orbit_round.png",
+      "sha256": "e55a41741c0e9ae986a83a312b7f7c079fb619e200ec3350b3e61b2f847f4037",
+      "bytes": 3694
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_classic.png",
+      "sha256": "7991709626fee7b7f0fa66adcd597329592b9f800e69f7195974976ca05d41fc",
+      "bytes": 8191
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_classic_round.png",
+      "sha256": "d717bfaac82dae9b3833a139c9327ad9244ef921e9db333ffbc581ec63ef0730",
+      "bytes": 9017
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_infinity.png",
+      "sha256": "f755e971df753d2cbc0ad0cc03d97c39e82f24b119dceeaeaf186f2970e710a9",
+      "bytes": 7295
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_infinity_round.png",
+      "sha256": "ffc3ea574afbea7db41c47b84371be5c64e40e3842b652f5934e7553561c2f0f",
+      "bytes": 8087
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_layer.png",
+      "sha256": "f35856b4ae7a501992bbfa6be0ba6fbf27f2cffe1208d289b8e601c9e05843e9",
+      "bytes": 7910
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_layer_round.png",
+      "sha256": "cf13167a7c070a67626105e2753dc7414855251acea1a071aa25f43096870100",
+      "bytes": 8620
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_minimal.png",
+      "sha256": "5cbb265d2d72340ffaa4924198cef5c8d99f5a261b28e888a22a6ef280d40e45",
+      "bytes": 6389
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_minimal_round.png",
+      "sha256": "9586754b220b09ee2f7e29de31d9bac236fa2f04bd4c83c9f9548dc995c5229b",
+      "bytes": 7019
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_nebula.png",
+      "sha256": "ffc915b6fde605f6a2bd8b15f9fe4086cbbef2917f1d513bceca2d695006b917",
+      "bytes": 16830
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_nebula_round.png",
+      "sha256": "7023211eb665125aa977fdfd47ec44928f8fdaca506eb9ccbb734083eb59f40c",
+      "bytes": 17361
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_orbit.png",
+      "sha256": "1366a9d1ba5bbe1e01955e6f5f2e4cbd552b5da484faeddb63946391e2b9dcd0",
+      "bytes": 9080
+    },
+    {
+      "path": "mipmap-xhdpi/orion_app_icon_orbit_round.png",
+      "sha256": "22eaf3e36c8528ccef4ca1df69be1c5a9aa6b731413ec9c85faabdc7f6636821",
+      "bytes": 9733
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_classic.png",
+      "sha256": "09896c491f349700411fa244e3181354320033682b54c0158da696775776ab89",
+      "bytes": 14679
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_classic_round.png",
+      "sha256": "269a379e5e0f4095452efb20aa39b52f9368ef1cc6cb7875056caa05a2a7a872",
+      "bytes": 15975
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_infinity.png",
+      "sha256": "ed4f9ce61f6b7cd3f151c4f47c46dccfa1f19b685e7708270166ba840460695f",
+      "bytes": 13082
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_infinity_round.png",
+      "sha256": "d81304a0b075e5a671f4128204bf90a6b4fd50e53198c3cccf8f94c507640477",
+      "bytes": 14491
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_layer.png",
+      "sha256": "c08cae48e08d333e30d01da14a31c0cf6d3e53f85200b85658625c412210291f",
+      "bytes": 14215
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_layer_round.png",
+      "sha256": "41534e5e799346886091ff820418c2a90a5b87f6e63f8158b25444f695d63ffb",
+      "bytes": 15543
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_minimal.png",
+      "sha256": "4f19b0bb212d0b23c72e65cbe81d70336ad6f85cdea164763d803932a230d720",
+      "bytes": 10543
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_minimal_round.png",
+      "sha256": "76493ffd370a1f3af767eb4b44775571b99b78fa9fd147582cf40eb7b2844b95",
+      "bytes": 11798
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_nebula.png",
+      "sha256": "c94c8ac6f996665a1db4c224d13df24fe14aab33f69c984e929daec588d5f4a6",
+      "bytes": 33955
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_nebula_round.png",
+      "sha256": "82a27d548fd5b1eb34c5a430e6271fb30a09b72a80ed29873ff549588781c6c6",
+      "bytes": 34913
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_orbit.png",
+      "sha256": "70cbc49a7c953eb018763bf4c0c67ecdd08a926b57428866b92fe4d9da7bc469",
+      "bytes": 16174
+    },
+    {
+      "path": "mipmap-xxhdpi/orion_app_icon_orbit_round.png",
+      "sha256": "0730261415410ad794d5fb8cf39bf44dbfaaea55610b40c8e43943a8abe82897",
+      "bytes": 17442
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_classic.png",
+      "sha256": "a0a6d14e8f69bbaad5b56bf269638676752f48c7a902593cace8e4e5b3dcb39d",
+      "bytes": 22504
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_classic_round.png",
+      "sha256": "f6d2ea766a0fdf2e43fe62acfa68284c10a60317abd3cd489240c855b58c2058",
+      "bytes": 24011
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_infinity.png",
+      "sha256": "51603068dd342f4e545641cf432f9da20553d7e8d49b260b60b36ae6463801d1",
+      "bytes": 20117
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_infinity_round.png",
+      "sha256": "96607bdaeb52b9a31e7b232d7a95fa1a3b957dbbf3d751af6e2edb40b6649f9a",
+      "bytes": 21759
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_layer.png",
+      "sha256": "d0e122468cd50c44e04d3a84ac3f7dd9b4fa94990e59b2528bcb785a72d2de49",
+      "bytes": 22016
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_layer_round.png",
+      "sha256": "506613008cf4b84fedf922349107b782f1564f179c95615599a75990e134a161",
+      "bytes": 23488
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_minimal.png",
+      "sha256": "e55198aba64a6c3e9e7e3acc7d2739501b3a1bc83bbd34898c31a55a5a3ea65d",
+      "bytes": 15651
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_minimal_round.png",
+      "sha256": "112b079c7d39675327c9a13663f0d8395b32972be06f2b2f32de1251d361fb92",
+      "bytes": 17033
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_nebula.png",
+      "sha256": "b6291990c7f2313d58a767c2ba13ddd8d5b25d23e017e07f7aedae1abc25a733",
+      "bytes": 56046
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_nebula_round.png",
+      "sha256": "1ac74307952a7751f31c56e34a5d709e941b26e3899f9e4f397469f5871c3e55",
+      "bytes": 57411
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_orbit.png",
+      "sha256": "e8ce85769561f0832e03f52effd88a9df29885117177fae5355a0727a757fcce",
+      "bytes": 25089
+    },
+    {
+      "path": "mipmap-xxxhdpi/orion_app_icon_orbit_round.png",
+      "sha256": "fc2de0c343b67d29ac90bbd1cccb032e3897f9af704195b7c00b0e2128bfde2d",
+      "bytes": 26646
+    }
+  ]
+}

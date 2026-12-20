@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { OrionDialog } from '../../components/OrionDialog';
 import { WatchedUndoBanner } from '../../components/WatchedUndoBanner';

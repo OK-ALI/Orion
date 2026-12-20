@@ -1,15 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Animated,
-  Modal,
-  PanResponder,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  type LayoutChangeEvent,
-} from 'react-native';
+import { Animated, Modal, PanResponder, ScrollView, StyleSheet, Text, View, findNodeHandle, type LayoutChangeEvent } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { radii, spacing, fontSizes } from '@orion/shared/tokens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,11 +8,13 @@ import { ArcticModalScrim, usesInheritedArcticModalStatusBar } from '../../compo
 import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import { useOrionTheme } from '../../context/ThemeContext';
 import { resolveMotionPolicy } from '../../services/motionPolicy';
+import { playTouchFeedback } from '../../services/touchFeedback';
 import type { MobileSettingsSectionDefinition, MobileSettingsSectionId } from './settingsArchitecture';
 import { moveSettingsSection } from './settingsSectionOrderPreferences';
 
 const SECTION_ICONS: Partial<Record<MobileSettingsSectionId, React.ComponentProps<typeof Ionicons>['name']>> = {
   appearance: 'color-palette-outline',
+  'app-icon': 'apps-outline',
   performance: 'speedometer-outline',
   home: 'home-outline',
   accessibility: 'accessibility-outline',
@@ -80,7 +73,8 @@ function SettingsSectionOption({
       const movedSlots = currentIndex.current - startIndex.current;
       dragY.setValue(gesture.dy - movedSlots * step);
     },
-    onPanResponderRelease: () => {
+    onPanResponderRelease: (event) => {
+      if (currentIndex.current !== startIndex.current) playTouchFeedback('confirm', event.nativeEvent.target);
       setDragging(false);
       Animated.timing(dragY, {
         toValue: 0,
@@ -98,7 +92,12 @@ function SettingsSectionOption({
     },
   }), [dragY, motion.reduceMotion, section.id, total]);
 
-  const moveBy = (delta: number) => moveSettingsSection(section.id, index + delta);
+  const moveBy = (delta: number, target?: number) => {
+    const next = index + delta;
+    if (next < 0 || next >= total) return;
+    moveSettingsSection(section.id, next);
+    playTouchFeedback('confirm', target);
+  };
 
   return (
     <Animated.View
@@ -123,8 +122,10 @@ function SettingsSectionOption({
           ...(index < total - 1 ? [{ name: 'moveDown', label: 'Move down' }] : []),
         ]}
         onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === 'moveUp') moveBy(-1);
-          if (event.nativeEvent.actionName === 'moveDown') moveBy(1);
+          const view = event.currentTarget as unknown as React.ElementRef<typeof View>;
+          const target = findNodeHandle(view) ?? undefined;
+          if (event.nativeEvent.actionName === 'moveUp') moveBy(-1, target);
+          if (event.nativeEvent.actionName === 'moveDown') moveBy(1, target);
         }}
         style={[styles.dragHandle, { backgroundColor: theme.surfaceHover }]}
         {...panResponder.panHandlers}

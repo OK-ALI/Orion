@@ -96,9 +96,11 @@ test('production Settings preserves every active section; preview appends Glimps
  for (const preview of [false, true]) {
   const scoped = loader({ '../glimpse/glimpsePreview': { isGlimpsePreviewEnabled: () => preview }, '../../services/storageAdapter': { mmkvStorageAdapter: { get: () => null } } });
   const architecture = scoped('apps/mobile/src/features/settings/settingsArchitecture.ts');
-  assert.deepEqual(architecture.MOBILE_ACTIVE_SETTINGS_SECTIONS.map(v => v.id), preview ? [...original, 'glimpse'] : original);
+  const current = [...original.slice(0, 2), 'app-icon', ...original.slice(2)];
+  assert.deepEqual(architecture.MOBILE_ACTIVE_SETTINGS_SECTIONS.map(v => v.id), preview ? [...current, 'glimpse'] : current);
   const order = scoped('apps/mobile/src/features/settings/settingsSectionOrderPreferences.ts').normalizeSettingsSectionOrderPreferences({ schemaVersion: 1, order: [...original].reverse() }).order;
-  assert.deepEqual(order, preview ? [...original].reverse().concat('glimpse') : [...original].reverse());
+  const migrated = [...original].reverse().concat('app-icon');
+  assert.deepEqual(order, preview ? [...migrated, 'glimpse'] : migrated);
  }
  assert.match(read('apps/mobile/app/(tabs)/settings.tsx'), /case 'glimpse': \{[\s\S]*?isGlimpsePreviewEnabled\(\)[\s\S]*?recordSectionLayout\('glimpse'\)/);
 });
@@ -237,13 +239,13 @@ test('an end event racing control occlusion cannot advance before the next rende
 
 test('Glimpse Settings first-entry jump retries after native content grows; original sections retain their scroll behavior', async t => {
  const previousFrame = global.requestAnimationFrame; t.after(() => { global.requestAnimationFrame = previousFrame; });
- for (const [preview, requested, reduced] of [[true, 'glimpse', false], [true, 'glimpse', true], [true, 'appearance', false], [false, 'appearance', true]]) {
+ for (const [preview, requested, reduced] of [[true, 'glimpse', false], [true, 'glimpse', true], [true, 'appearance', false], [false, 'appearance', true], [false, 'app-icon', false]]) {
   const h = hookHarness(), frames = [], calls = []; let maxOffset = 400;
   global.requestAnimationFrame = callback => frames.push(callback);
-  const order = preview ? ['account', 'appearance', 'glimpse'] : ['account', 'appearance'];
+  const order = preview ? ['account', 'appearance', 'glimpse'] : ['account', 'appearance', 'app-icon'];
   let route = { section: requested, glimpseEntry: undefined };
   const noop = () => {};
-  const Settings = loader({ react: h.react,
+  const Settings = loader({ react: { ...h.react, default: h.react },
    'react-native': { View: 'View', Text: 'Text', ScrollView: 'ScrollView', Pressable: 'Pressable', Switch: 'Switch', TextInput: 'TextInput', StyleSheet: { create: v => v } },
    '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-router': { useLocalSearchParams: () => route },
    '../../src/features/glimpse/glimpsePreview': { isGlimpsePreviewEnabled: () => preview },
@@ -256,12 +258,16 @@ test('Glimpse Settings first-entry jump retries after native content grows; orig
    '../../src/features/settings/SettingsGuide': { SettingsGuide: 'SettingsGuide' },
    '../../src/features/settings/settingsSectionOrderPreferences': { useSettingsSectionOrderPreferences: () => ({ order, save: noop }) },
    '../../src/features/settings/SettingsSectionNavigator': { SettingsSectionNavigator: 'Navigator' },
+   '../../src/features/settings/AppIconSettingsContent': { AppIconSettingsContent: 'AppIconContent' },
    ...Object.fromEntries(['AccountSettingsContent', 'UpdatesSettingsContent', 'NotificationSettingsContent', 'HomeLayoutSettingsContent'].map(name => [`../../src/features/settings/${name}`, { [name]: name }])),
    '../../src/features/downloads/DownloadSettingsContent': { DownloadSettingsContent: 'DownloadsContent' },
   })('apps/mobile/app/(tabs)/settings.tsx').default;
   h.start(Settings); const scroll = find(h.result, n => n.type === 'ScrollView');
   scroll.props.ref.current = { scrollTo: value => calls.push({ ...value, actual: Math.min(value.y, maxOffset) }) };
-  const section = find(h.result, n => n.type?.name === 'SettingsSection' && n.props.sectionId === requested);
+  const anchors = all(h.result, n => n.type?.name === 'SettingsSection' && n.props.sectionId === requested);
+  assert.equal(anchors.length, 1);
+  const [section] = anchors;
+  assert.equal(find(h.result, n => n.type === 'Navigator').props.sections.filter(s => s.id === requested).length, 1);
   section.props.onLayout({ nativeEvent: { layout: { y: 1600 } } }); while (frames.length) frames.shift()();
   assert.equal(calls.length, 1); assert.equal(calls[0].actual, 400);
   maxOffset = 5000; scroll.props.onContentSizeChange(400, 5500); while (frames.length) frames.shift()();

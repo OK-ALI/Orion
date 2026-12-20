@@ -6,18 +6,47 @@ import { createGlimpseCatalog, glimpseDiscoveryCatalog, tmdbGlimpseVideoSource }
 import { defaultGlimpseFilters, filterGlimpseReels, type GlimpseFilters } from './glimpseBrowse';
 
 type FeedState = { owner: GlimpseFeedEngine; reels: GlimpseReel[]; status: 'idle' | 'loading' | 'ready' | 'error'; exhausted: boolean; failure: GlimpseLoadFailure | null };
+export interface UseGlimpseFeedIntelligence {
+  rotationSeed?: number;
+  topGenreIds?: readonly number[];
+  enableRss?: boolean;
+  deadVideoKeys?: ReadonlySet<string>;
+}
 export function useGlimpseFeed(enabled: boolean, titleBudget: number, restoredReel: GlimpseReel | null = null,
-  view?: { filters: GlimpseFilters; query: string }) {
+  view?: { filters: GlimpseFilters; query: string }, intelligence?: UseGlimpseFeedIntelligence) {
   const initialReel = useRef(restoredReel).current;
+  const deadKeysRef = useRef<ReadonlySet<string>>(intelligence?.deadVideoKeys || new Set());
+  deadKeysRef.current = intelligence?.deadVideoKeys || deadKeysRef.current;
+  const seedRef = useRef<number | undefined>(intelligence?.rotationSeed);
+  const topGenreIdsRef = useRef<readonly number[] | undefined>(intelligence?.topGenreIds);
+  const enableRssRef = useRef<boolean | undefined>(intelligence?.enableRss);
   const viewKey = JSON.stringify(view || null);
   const engine = useMemo(() => {
     const filters = view?.filters || defaultGlimpseFilters(), query = view?.query || '';
-    const catalog = view ? createGlimpseCatalog(filters, query) : glimpseDiscoveryCatalog;
+    const catalogOptions = {
+      rotationSeed: seedRef.current,
+      topGenreIds: topGenreIdsRef.current,
+      enableRss: enableRssRef.current,
+    };
+    const catalog = view ? createGlimpseCatalog(filters, query, catalogOptions) : glimpseDiscoveryCatalog;
     const source = view ? { candidates: async (item: Parameters<typeof tmdbGlimpseVideoSource.candidates>[0], signal: AbortSignal) =>
       filterGlimpseReels(await tmdbGlimpseVideoSource.candidates(item, signal), filters, query) } : tmdbGlimpseVideoSource;
-    const unfiltered = !query.trim() && filters.type === 'all' && !filters.genre && filters.region === 'all' && !filters.year && filters.rating === '0';
+    const focusedHub = Boolean(filters.channel && filters.channel !== 'all');
+    const unfiltered = !query.trim() && filters.type === 'all' && !filters.genre && filters.region === 'all' && !filters.year && filters.rating === '0' && !focusedHub;
     const seed = unfiltered ? initialReel : null;
-    return new GlimpseFeedEngine(catalog, source, seed, !!query.trim());
+    const rotationSeed = seedRef.current;
+    return new GlimpseFeedEngine(catalog, source, seed, !!query.trim() || focusedHub, {
+      skipVideoKey: key => deadKeysRef.current.has(key),
+      pickClip: rotationSeed !== undefined
+        ? eligible => {
+          const topKind = eligible[0]?.sourceKind;
+          const sameKind = topKind ? eligible.filter(reel => reel.sourceKind === topKind) : eligible;
+          const pool = sameKind.length > 0 ? sameKind : eligible;
+          const titleKey = pool[0]?.media.tmdbId || 0;
+          return pool[(rotationSeed + titleKey) % pool.length]!;
+        }
+        : undefined,
+    });
   }, [viewKey]);
   const engineRef = useRef(engine); engineRef.current = engine;
   const request = useRef<{ owner: GlimpseFeedEngine; controller: AbortController } | null>(null);

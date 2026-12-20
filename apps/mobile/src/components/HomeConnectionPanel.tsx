@@ -1,10 +1,5 @@
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from './TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { spacing } from '@orion/shared/tokens';
 import { useOrionTheme } from '../context/ThemeContext';

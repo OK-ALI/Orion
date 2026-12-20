@@ -52,7 +52,9 @@ export const GLIMPSE_GUIDE = {
     { id: 'sorting', title: 'Sorting', body: [
       { text: 'Open ' },
       { text: 'Sort', emphasis: 'accent' },
-      { text: ' to choose an order. Discover and Liked keep separate sort choices.' },
+      { text: ' to choose an order. Discover and Liked keep separate sort choices. Smart picks run when Discover sort is set to ' },
+      { text: 'Manual', emphasis: 'strong' },
+      { text: '; choices like A–Z or Newest keep your exact order instead.' },
     ] },
     { id: 'filters', title: 'Filters', body: [
       { text: 'Open ' },
@@ -60,6 +62,22 @@ export const GLIMPSE_GUIDE = {
       { text: ' to narrow results by type, genre, region, year or rating. Some regions offer a country or language choice. Use ' },
       { text: 'Clear filters', emphasis: 'accent' },
       { text: ' to start over.' },
+    ] },
+    { id: 'scene-hubs', title: 'Scene Hubs', body: [
+      { text: 'Open ' },
+      { text: 'Scene Hubs', emphasis: 'accent' },
+      { text: ' to focus on recent clips from a featured YouTube movie or anime source, such as Movieclips, Shemaroo Comedy, YRF, GKIDS or Crunchyroll. Pick ' },
+      { text: 'All hubs', emphasis: 'strong' },
+      { text: ' to return to the full mixed feed.' },
+    ] },
+    { id: 'smart-picks', title: 'Smart Recommendations', body: [
+      { text: 'Keep ' },
+      { text: 'Smart recommendations', emphasis: 'accent' },
+      { text: ' on in Glimpse Settings to rank upcoming Discover clips using your Likes and session pacing, all on this device. Optionally turn on ' },
+      { text: 'Use my Library', emphasis: 'strong' },
+      { text: ' to boost My List titles and show fewer watched titles, or adjust ' },
+      { text: 'Prioritize scenes & clips', emphasis: 'strong' },
+      { text: ' to balance scenes against trailers.' },
     ] },
     { id: 'remember', title: 'Remember My Place', body: [
       { text: 'Remember my place', emphasis: 'accent' },

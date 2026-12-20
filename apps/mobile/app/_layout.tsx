@@ -31,6 +31,8 @@ import { OfflineBanner } from '../src/components/OfflineBanner';
 import { StorageUnavailableScreen } from '../src/components/StorageUnavailableScreen';
 import { MobileDiagnosticsBridge } from '../src/components/MobileDiagnosticsBridge';
 import { StartupIntro } from '../src/components/StartupIntro';
+import { useStartupBranding } from '../src/features/appIcon/startupBranding';
+import type { AppIconId } from '../src/features/settings/appIconNative';
 import { GlobalSearchShortcut } from '../src/components/GlobalSearchShortcut';
 import { MobileDownloadEngineCoordinator } from '../src/features/downloads/MobileDownloadEngineCoordinator';
 import { MobileDownloadAvailabilityProvider } from '../src/features/downloads/MobileDownloadAvailabilityContext';
@@ -54,6 +56,7 @@ initTmdbClient({
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 export default function RootLayout() {
+  const startupBranding = useStartupBranding();
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
@@ -84,7 +87,7 @@ export default function RootLayout() {
             <AccountProvider>
               <LibraryProfileProvider>
                 <OrionSyncPolicyProvider>
-                  <ThemedApplication />
+                  <ThemedApplication startupBranding={startupBranding} />
                 </OrionSyncPolicyProvider>
               </LibraryProfileProvider>
             </AccountProvider>
@@ -97,7 +100,7 @@ export default function RootLayout() {
 
 const ARTWORK_STATUS_INSET_STOP = 0.62;
 
-function ThemedApplication() {
+function ThemedApplication({ startupBranding }: { startupBranding: ReturnType<typeof useStartupBranding> }) {
   const { theme, preferences, systemReducedMotion, effectiveAppearanceThemeId } = useOrionTheme();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
@@ -107,7 +110,8 @@ function ThemedApplication() {
   const motion = resolveMotionPolicy(preferences.reducedMotion, systemReducedMotion);
   const storageHealth = getMobileStorageHealth();
   const libraryProfile = useOrionLibraryProfile();
-  const [startupActive, setStartupActive] = useState(false);
+  const [startup, setStartup] = useState<{ markId: AppIconId } | null>(null);
+  const { freeze, waitForIdentity } = startupBranding;
   const [showStartup, setShowStartup] = useState(true);
   const didRevealRef = useRef(false);
 
@@ -117,10 +121,23 @@ function ThemedApplication() {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       document.body.style.backgroundColor = theme.background;
     }
-    void SplashScreen.hideAsync()
-      .catch(() => {})
-      .finally(() => requestAnimationFrame(() => setStartupActive(true)));
-  }, [theme.background]);
+    void waitForIdentity().then(current => {
+      if (!current) return;
+      if (Platform.OS === 'android') {
+        try {
+          SplashScreen.setOptions?.({ duration: 0, fade: false });
+        } catch {
+          // Continue with the platform's default handoff if it rejects custom options.
+        }
+      }
+      void SplashScreen.hideAsync()
+        .catch(() => {})
+        .finally(() => requestAnimationFrame(() => {
+          const markId = freeze();
+          if (markId !== undefined) setStartup({ markId });
+        }));
+    });
+  }, [theme.background, freeze, waitForIdentity]);
 
   const application = storageHealth.state === 'unavailable'
     ? <StorageUnavailableScreen errorCode={storageHealth.errorCode} />
@@ -200,7 +217,9 @@ function ThemedApplication() {
         ]} />}
       {showStartup && (
         <StartupIntro
-          active={startupActive}
+          active={startup !== null}
+          markId={startup ? startup.markId : startupBranding.candidate}
+          onMarkReadiness={startupBranding.reportImageReadiness}
           onComplete={() => setShowStartup(false)}
         />
       )}

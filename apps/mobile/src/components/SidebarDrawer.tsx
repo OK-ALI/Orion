@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Modal, Pressable, Platform, ScrollView, Image, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, Modal, Platform, ScrollView, Image, useWindowDimensions } from 'react-native';
+import { Pressable } from './TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, usePathname } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -213,7 +214,7 @@ export function SidebarDrawer({ visible, onClose, persistent = false }: SidebarD
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
-        <Pressable accessible={false} importantForAccessibility="no-hide-descendants" style={styles.backdrop} onPress={onClose} />
+        <Pressable feedback="none" accessible={false} importantForAccessibility="no-hide-descendants" style={styles.backdrop} onPress={onClose} />
         {drawerContent}
       </View>
     </Modal>

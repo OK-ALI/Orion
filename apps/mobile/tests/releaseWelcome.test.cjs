@@ -14,7 +14,9 @@ test('startup keeps original application unmounted while resolving; navigation f
 // Hook harness executes the boundary's state/effects without adding a rendering dependency.
 function boundaryHarness(options={}) {
  const storage=options.storage||store(), slots=[], effects=[], callbacks={};let cursor=0,dirty=true,tree,path='/',nav=null,qualification=!!options.qualification;
- const router={replace(target){callbacks.routes.push(target);assert.equal(normalizeWelcome(storage.get(qualification?TEST_KEY:WELCOME_KEY)).lastCompletedReleaseWelcome,'4.0.0');if(options.navigationFails)throw Error('route failed');path=target.split('?')[0]==='/glimpse'?'/glimpse':'/';dirty=true;}};callbacks.routes=[];
+ const release=options.version==='4.1.0'?'4.1.0':'4.0.0';
+ const key=(qualification?TEST_KEY:WELCOME_KEY)+(release==='4.1.0'?'.4.1':'');
+ const router={replace(target){callbacks.routes.push(target);assert.equal(normalizeWelcome(storage.get(key),release).lastCompletedReleaseWelcome,release);if(options.navigationFails)throw Error('route failed');path=typeof target==='string'?target.split('?')[0]:target.pathname;dirty=true;}};callbacks.routes=[];
  const same=(a,b)=>a&&b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
  const hooks={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return [slots[i],v=>{const next=typeof v==='function'?v(slots[i]):v;if(!Object.is(next,slots[i])){slots[i]=next;dirty=true;}}];},useRef(initial){const i=cursor++;return slots[i]||(slots[i]={current:initial});},useEffect(fn,deps){const i=cursor++;if(!slots[i]||!same(slots[i].deps,deps)){const old=slots[i];slots[i]={deps,cleanup:old?.cleanup};effects.push(()=>{old?.cleanup?.();slots[i].cleanup=fn();});}}};
  const modules={react:hooks,'react/jsx-runtime':{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'},'react-native':{View:'View',StyleSheet:{absoluteFill:{}},BackHandler:{addEventListener(_,fn){callbacks.back=fn;return {remove(){delete callbacks.back;}};}}},'expo-constants':{__esModule:true,default:{expoConfig:{version:options.version||'4.0.0'}}},'expo-modules-core':{requireOptionalNativeModule(){if(options.nativeThrows)throw Error('unavailable');return {installation:()=>options.facts||Promise.resolve(upgrade)};}},'expo-router':{useRouter:()=>router,useRootNavigationState:()=>nav,usePathname:()=>path},'../../services/storageAdapter':{mmkvStorageAdapter:storage},'./welcomeQualification':{qualificationEnabled:()=>qualification,subscribeQualification:()=>()=>{}},'./welcomeState':moduleObject.exports,'./ReleaseWelcomeScreen':{default:'Welcome'}};
@@ -52,6 +54,41 @@ test('theme and tablet dimensions change native page presentation without changi
 function qualificationModule(storage, enabled=true) { const exports={};new Function('require','exports',ts.transpileModule(fs.readFileSync('src/features/releaseWelcome/welcomeQualification.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(name=>({'../glimpse/glimpseBuild':{GLIMPSE_INTERNAL_PREVIEW:enabled},'../../services/storageAdapter':{mmkvStorageAdapter:storage},'./welcomeState':moduleObject.exports}[name]),exports);return exports; }
 test('qualification reset request is idempotent across route remount and cold restart',()=>{const s=store();const q=qualificationModule(s);assert.equal(q.resetWelcomeQualification('welcome-a'),true);assert.equal(q.resetWelcomeQualification('welcome-a'),false);completeWelcome(s,true);assert.equal(q.resetWelcomeQualification('welcome-a'),false);assert.equal(qualificationModule(s).resetWelcomeQualification('welcome-a'),false);assert.equal(moduleObject.exports.shouldCheckWelcome(s,'3.2.1',true),false);assert.equal(q.resetWelcomeQualification('welcome-b'),true);assert.equal(moduleObject.exports.shouldCheckWelcome(s,'3.2.1',true),true);assert.equal(s.get(WELCOME_KEY),null);});
 test('production and invalid reset requests cannot mutate any metadata',()=>{const s=store();assert.equal(qualificationModule(s,false).resetWelcomeQualification('welcome-a'),false);for(const request of [undefined,'','../other','a'.repeat(65)])assert.equal(qualificationModule(s).resetWelcomeQualification(request),false);assert.equal(s.values.size,0);});
+
+test('users previously classified as new in 4.0 see the 4.1 upgrade Welcome once', () => {
+ const s = store();
+ const { NEXT_RELEASE, shouldCheckWelcome } = moduleObject.exports;
+ resolveWelcome(s, { ...upgrade, lastUpdateTime: upgrade.firstInstallTime });
+ const prior = s.get(WELCOME_KEY);
+ assert.equal(shouldCheckWelcome(s, NEXT_RELEASE, false, NEXT_RELEASE), true);
+ assert.equal(resolveWelcome(s, { ...upgrade, version: NEXT_RELEASE }, false, NEXT_RELEASE), true);
+ completeWelcome(s, false, NEXT_RELEASE);
+ assert.equal(shouldCheckWelcome(s, NEXT_RELEASE, false, NEXT_RELEASE), false);
+ assert.equal(s.get(WELCOME_KEY), prior);
+});
+
+test('a fresh 4.1 install does not show the Welcome on a later same-version reinstall', () => {
+ const s = store();
+ const { NEXT_RELEASE, shouldCheckWelcome } = moduleObject.exports;
+ const facts = { ...upgrade, version: NEXT_RELEASE };
+ assert.equal(resolveWelcome(s, { ...facts, lastUpdateTime: facts.firstInstallTime }, false, NEXT_RELEASE), false);
+ assert.equal(shouldCheckWelcome(s, NEXT_RELEASE, false, NEXT_RELEASE), false);
+ assert.equal(resolveWelcome(s, facts, false, NEXT_RELEASE), false);
+});
+
+test('Explore Appearance saves the 4.1 Welcome before routing to Settings Appearance', async () => {
+ const facts = Promise.resolve({ ...upgrade, version: '4.1.0' });
+ const h = boundaryHarness({ version: '4.1.0', facts });
+ await h.flush();
+ assert.equal(h.find('Welcome').props.release, '4.1.0');
+ h.find('Welcome').props.onExit('appearance');
+ await h.flush();
+ h.find('Welcome').props.onExitComplete();
+ await h.flush();
+ assert.deepEqual(h.callbacks.routes, [{ pathname: '/settings', params: { section: 'appearance' } }]);
+ assert.equal(h.find('Welcome'), null);
+ h.kill();
+});
 
 test('a navigator that never becomes ready cannot trap a completed welcome',async()=>{const h=boundaryHarness({neverReady:true});await h.flush();h.find('Welcome').props.onExit('glimpse');await h.flush();h.find('Welcome').props.onExitComplete();await h.flush();await new Promise(resolve=>setTimeout(resolve,1550));await h.flush();assert.ok(h.find('OriginalHome'));assert.equal(h.find('Welcome'),null);assert.deepEqual(h.callbacks.routes,['/']);h.kill();});
 

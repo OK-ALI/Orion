@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <queries>
+    <package android:name="com.sec.android.app.launcher" />
+  </queries>
+  <application>
+    <receiver
+      android:name="expo.modules.orionappicon.OrionLauncherRefreshMarker"
+      android:enabled="false"
+      android:exported="false" />
+  </application>
+</manifest>

@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet, Image, Pressable, StyleProp, ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, Image, StyleProp, ViewStyle } from 'react-native';
+import { Pressable } from './TouchFeedbackControls';
 import { radii, spacing, fontSizes } from '@orion/shared/tokens';
 import { imgUrl } from '@orion/shared/api';
 import { TmdbMediaItem } from '@orion/shared/types';

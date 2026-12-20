@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { LibrarySignOutDialog } from './LibrarySignOutDialog';
 import { executeLibraryCloudDisconnectionV1, type LibraryCloudDisconnectionResult } from '../library/libraryCloudDisconnection';

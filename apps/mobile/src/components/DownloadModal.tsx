@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, ScrollView, Text, View } from 'react-native';
+import { Pressable } from './TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import type { MobileDownloadAssetV1, MobileDownloadJobV1, MobileDownloadPreferencesV1 } from '@orion/shared/types';
 import { useOrionTheme } from '../context/ThemeContext';

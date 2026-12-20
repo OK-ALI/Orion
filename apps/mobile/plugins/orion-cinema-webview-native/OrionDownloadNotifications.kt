@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.okali.orion.MainActivity
+import com.okali.orion.OrionNotificationIcon
 import com.okali.orion.R
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -47,8 +48,10 @@ internal object OrionDownloadNotifications {
     val headline = if (state == "finalizing") presentation.headline else progressHeadline(state, progress, value, indeterminate)
     val detail = if (presentation.showTransferMetrics) progressDetail(state, progress, value, indeterminate) else presentation.detail
 
+    val activeIconId = OrionNotificationIcon.activeIconId(context)
     val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(OrionNotificationIcon.smallIconRes(context, activeIconId))
+      .setLargeIcon(OrionNotificationIcon.largeIconBitmap(context, activeIconId))
       .setContentTitle(if (jobs.size > 1) "Orion Downloads · ${jobs.size} active" else title)
       .setContentText(headline)
       .setContentIntent(openDownloadsIntent(context))

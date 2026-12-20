@@ -34,7 +34,10 @@
           "backgroundColor": "#07070C",
           "image": "./assets/brand-mark.png",
           "imageWidth": 96,
-          "resizeMode": "contain"
+          "resizeMode": "contain",
+          "android": {
+            "image": "./assets/app-icons/startup/Orion-Classic-Startup.png"
+          }
         }
       ],
       [
@@ -51,6 +54,7 @@
       "./plugins/withOrionGoogleDriveAuthorization",
       "./plugins/withOrionUpdates",
       "./plugins/withOrionLibraryExchange",
+      "./plugins/withOrionAppIcon",
       [
         "expo-build-properties",
         {

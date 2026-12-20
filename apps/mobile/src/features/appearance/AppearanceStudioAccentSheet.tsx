@@ -1,8 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import {
-  Animated, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View,
-  type GestureResponderEvent, type KeyboardEvent,
-} from "react-native";
+import { Animated, Keyboard, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent, type KeyboardEvent } from "react-native";
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { fontSizes, radii, spacing } from "@orion/shared/tokens";

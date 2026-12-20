@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { AccessibilityInfo, findNodeHandle, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, findNodeHandle, Platform, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from "@expo/vector-icons";
 import { fontSizes, radii, spacing } from "@orion/shared/tokens";
 import type { MobileThemeTokens } from "../../context/ThemeContext";

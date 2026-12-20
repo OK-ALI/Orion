@@ -1,12 +1,5 @@
-import {
-  FlatList,
-  ScrollView,
-  StyleSheet,
-  Pressable,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable } from '../../src/components/TouchFeedbackControls';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { spacing, fontFamilies, radii } from '@orion/shared/tokens';

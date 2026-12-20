@@ -1,22 +1,8 @@
 import React from "react";
 import { resolveMotionPolicy } from "../../src/services/motionPolicy";
 import { useLocalSearchParams, useNavigation } from "expo-router";
-import {
-  AccessibilityInfo,
-  AppState,
-  findNodeHandle,
-  Platform,
-  ScrollView,
-  View,
-  Text,
-  Pressable,
-  StyleSheet,
-  Switch,
-  TextInput,
-  type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from "react-native";
+import { AccessibilityInfo, AppState, findNodeHandle, Platform, ScrollView, View, Text, StyleSheet, TextInput, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Pressable, Switch } from '../../src/components/TouchFeedbackControls';
 import { Ionicons } from "@expo/vector-icons";
 import { fontSizes, radii, spacing } from "@orion/shared/tokens";
 import { resolveAppliedAppearancePalette, useOrionTheme } from "../../src/context/ThemeContext";
@@ -26,6 +12,7 @@ import { usePerformanceProfile } from "../../src/context/PerformanceContext";
 import { MobilePageHeader } from "../../src/components/MobilePageHeader";
 import { SettingsGuide } from "../../src/features/settings/SettingsGuide";
 import { useResponsiveLayout } from "../../src/services/responsive";
+import { playTouchFeedback, setTouchFeedbackEnabled, touchFeedbackAvailable, useTouchFeedback } from "../../src/services/touchFeedback";
 import {
   MOBILE_SETTINGS_SECTION_BY_ID,
   type MobileSettingsSectionId,
@@ -144,6 +131,8 @@ export default function MobileSettingsScreen() {
     theme, preferences, systemReducedMotion, setTheme, setReducedMotion, setFollowSystem, setCustomAccent,
     preferenceSaveError, dismissPreferenceSaveError, appearanceChoices, advancedAppearanceChoices, effectiveAppearanceThemeId,
   } = useOrionTheme();
+  const feedback = useTouchFeedback();
+  const navigation = useNavigation();
   const lightTheme = advancedAppearanceChoices?.lightTheme ?? appearanceChoices?.lightTheme ?? "projector-silver";
   const darkTheme = advancedAppearanceChoices?.darkTheme ?? appearanceChoices?.darkTheme ?? "midnight-premiere";
   const activeTheme = effectiveAppearanceThemeId ?? preferences.theme;
@@ -192,6 +181,10 @@ export default function MobileSettingsScreen() {
   );
   const scrollRef = React.useRef<ScrollView>(null);
   const sectionOffsets = React.useRef<Partial<Record<MobileSettingsSectionId, number>>>({});
+  const scrollFeedback = React.useRef({
+    dragging: false, momentum: false, releasedAt: 0, lastTick: 0, y: 0,
+    section: null as MobileSettingsSectionId | null,
+  });
   const pendingDeepLinkSectionRef = React.useRef<MobileSettingsSectionId | null>(null);
   const glimpseContentJumpPendingRef = React.useRef(false);
   const [currentSectionId, setCurrentSectionId] = React.useState<MobileSettingsSectionId>('account');
@@ -205,6 +198,7 @@ export default function MobileSettingsScreen() {
   const jumpToSection = React.useCallback((sectionId: MobileSettingsSectionId) => {
     const y = sectionOffsets.current[sectionId];
     if (typeof y !== 'number') return;
+    Object.assign(scrollFeedback.current, { dragging: false, momentum: false, releasedAt: 0 });
     setCurrentSectionId(sectionId);
     if (sectionId === 'glimpse') {
       scrollRef.current?.scrollTo({ y: Math.max(0, y - spacing[2]), animated: false });
@@ -234,14 +228,25 @@ export default function MobileSettingsScreen() {
   }, [jumpToSection, orderedSections, requestedSectionParam, glimpseEntryParam]);
 
   const handleScroll = React.useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const y = event.nativeEvent.contentOffset.y + 28;
+    const offsetY = event.nativeEvent.contentOffset.y;
+    const y = offsetY + 28;
     let nextId = orderedSections[0]?.id || 'appearance';
     for (const section of orderedSections) {
       const offset = sectionOffsets.current[section.id];
       if (typeof offset === 'number' && offset <= y) nextId = section.id;
     }
+    const touch = scrollFeedback.current;
+    const now = Date.now();
+    if (touch.section !== null && touch.section !== nextId && touch.y !== offsetY &&
+        (touch.dragging || touch.momentum) && !studioOpen && navigation.isFocused() &&
+        now - touch.lastTick >= 110) {
+      touch.lastTick = now;
+      playTouchFeedback('section');
+    }
+    touch.section = nextId;
+    touch.y = offsetY;
     setCurrentSectionId((current) => current === nextId ? current : nextId);
-  }, [orderedSections]);
+  }, [navigation, orderedSections, studioOpen]);
 
   const renderSettingsSection = (sectionId: MobileSettingsSectionId) => {
     switch (sectionId) {
@@ -335,6 +340,20 @@ export default function MobileSettingsScreen() {
                     </View>
                   </SettingsSection>
         );
+      case 'app-icon': {
+        const { AppIconSettingsContent } = require("../../src/features/settings/AppIconSettingsContent") as typeof import("../../src/features/settings/AppIconSettingsContent");
+        return (
+          <SettingsSection
+            sectionId="app-icon"
+            title={MOBILE_SETTINGS_SECTION_BY_ID['app-icon'].label}
+            description="Choose how Orion appears on your home screen."
+            theme={theme}
+            onLayout={recordSectionLayout('app-icon')}
+          >
+            <AppIconSettingsContent />
+          </SettingsSection>
+        );
+      }
       case 'performance':
         return (
           <SettingsSection
@@ -421,6 +440,33 @@ export default function MobileSettingsScreen() {
                         thumbColor={preferences.reducedMotion ? theme.accent : theme.textMuted}
                       />
                     </View>
+                    {touchFeedbackAvailable && (
+                      <>
+                        <View style={styles.settingRow}>
+                          <View style={styles.settingCopy}>
+                            <Text style={[styles.settingTitle, { color: theme.text }]}>Touch feedback</Text>
+                            <Text style={[styles.settingDescription, { color: theme.textSecondary }]}>
+                              Feel gentle taps at Settings section changes and on selected controls.
+                            </Text>
+                          </View>
+                          <Switch
+                            feedback="none"
+                            accessibilityLabel="Touch feedback"
+                            accessibilityHint="Also respects Android’s touch feedback setting"
+                            value={feedback.enabled}
+                            disabled={feedback.saving}
+                            onValueChange={setTouchFeedbackEnabled}
+                            trackColor={{ false: theme.border, true: theme.accentSoft }}
+                            thumbColor={feedback.enabled ? theme.accent : theme.textMuted}
+                          />
+                        </View>
+                        {feedback.failed && (
+                          <Text accessibilityLiveRegion="polite" style={[styles.settingDescription, { color: theme.textSecondary }]}>
+                            Orion could not save Touch feedback. Please try again.
+                          </Text>
+                        )}
+                      </>
+                    )}
                   </SettingsSection>
         );
       case 'notifications':
@@ -515,6 +561,14 @@ export default function MobileSettingsScreen() {
           requestAnimationFrame(() => jumpToSection('glimpse'));
         }}
         onScroll={handleScroll}
+        onScrollBeginDrag={() => Object.assign(scrollFeedback.current, { dragging: true, momentum: false, releasedAt: 0 })}
+        onScrollEndDrag={() => Object.assign(scrollFeedback.current, { dragging: false, releasedAt: Date.now() })}
+        onMomentumScrollBegin={() => {
+          const touch = scrollFeedback.current;
+          touch.momentum = touch.releasedAt > 0 && Date.now() - touch.releasedAt < 180;
+          touch.releasedAt = 0;
+        }}
+        onMomentumScrollEnd={() => Object.assign(scrollFeedback.current, { momentum: false, releasedAt: 0 })}
         scrollEventThrottle={32}
       >
         {orderedSections.map((section) => (

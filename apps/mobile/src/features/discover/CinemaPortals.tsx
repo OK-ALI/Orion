@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { LinearGradient } from 'expo-linear-gradient';
 import { fontFamilies, fontSizes, radii, spacing } from '@orion/shared/tokens';
 import type { MobileThemeTokens } from '../../context/ThemeContext';

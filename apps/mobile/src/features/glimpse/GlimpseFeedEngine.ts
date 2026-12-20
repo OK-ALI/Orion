@@ -18,7 +18,8 @@ export class GlimpseFeedEngine {
   private pending = false;
   private titleCursor: TitleCursor | null = null;
   constructor(private catalog: GlimpseCatalog, private source: GlimpseVideoSource, restoredReel: GlimpseReel | null = null,
-    private allAssociatedClips = false) {
+    private allAssociatedClips = false,
+    private options?: { skipVideoKey?: (videoKey: string) => boolean; pickClip?: (eligible: GlimpseReel[]) => GlimpseReel }) {
     if (restoredReel) { this.reels = [restoredReel]; this.seen.add(restoredReel.media.mediaType + ':' + restoredReel.media.tmdbId); this.seenVideos.add(restoredReel.video.key); }
   }
 
@@ -57,11 +58,16 @@ export class GlimpseFeedEngine {
         assertCurrent();
         const batchVideos = new Set<string>();
         const eligible = candidates.filter(candidate => {
+          if (this.options?.skipVideoKey?.(candidate.video.key)) return false;
           if (titleDelivered.has(candidate.id) || delivered.has(candidate.id) || seenVideos.has(candidate.video.key) || batchVideos.has(candidate.video.key)) return false;
           // Also suppress repeated IDs in a single source response.
           delivered.add(candidate.id); batchVideos.add(candidate.video.key); return true;
         });
-        const selected = eligible.slice(0, this.allAssociatedClips ? budget - additions.length : 1);
+        const selected = this.allAssociatedClips
+          ? eligible.slice(0, budget - additions.length)
+          : eligible.length > 0
+            ? [this.options?.pickClip ? this.options.pickClip(eligible) : eligible[0]!]
+            : [];
         additions.push(...selected); selected.forEach(candidate => { titleDelivered.add(candidate.id); seenVideos.add(candidate.video.key); });
         if (this.allAssociatedClips && selected.length < eligible.length) {
           cursor = { item, delivered: titleDelivered }; break;

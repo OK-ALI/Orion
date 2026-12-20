@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, FlatList, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +13,7 @@ import { useResponsiveLayout } from '../../services/responsive';
 import { MobilePageHeader } from '../../components/MobilePageHeader';
 import { decorativePresentationBorder } from '../appearance/appearanceStudioContrast';
 import { LibrarySortDialog } from '../library/LibrarySortDialog';
-import { MOBILE_LIBRARY_SORT_OPTIONS } from '../library/librarySort';
+import { MOBILE_LIBRARY_SORT_OPTIONS, MOBILE_LIBRARY_SORT_SHORT_LABELS } from '../library/librarySort';
 import { glimpseDestination, type GlimpseReel } from './glimpseModel';
 import { activeGlimpseReel, glimpseRenderBudget, settledGlimpseIndex } from './glimpsePolicy';
 import { useGlimpseForeground } from './useGlimpseForeground';
@@ -21,7 +22,7 @@ import { useGlimpseLikes } from './useGlimpseLikes';
 import { useGlimpsePreferences, type GlimpseTab } from './glimpsePreferences';
 import { GlimpseFeedOrder } from './GlimpseFeedOrder';
 import { sortGlimpseReels } from './glimpseTitleMetadata';
-import { defaultGlimpseFilters, filterGlimpseReels, rankGlimpseSearch, type GlimpseFilters } from './glimpseBrowse';
+import { GLIMPSE_SCENE_HUB_OPTIONS, defaultGlimpseFilters, filterGlimpseReels, rankGlimpseSearch, type GlimpseFilters } from './glimpseBrowse';
 import { recordFeedbackEvent } from '../feedback/feedbackDiagnostics';
 import { GlimpseStage } from './GlimpseStage';
 import { GlimpseControls } from './GlimpseControls';
@@ -29,6 +30,14 @@ import { glimpseLoadFailureCopy } from './glimpseLoadFailure';
 import { glimpseStageWidth } from './glimpseLayout';
 import { glimpseYouTubeUrl, type GlimpseVideoFailure } from './glimpseEmbed';
 import { GlimpseGuide } from './GlimpseGuide';
+import {
+  buildGlimpseTasteProfile,
+  createGlimpseSessionSignals,
+  rankGlimpseReelsIntelligent,
+  readDeadGlimpseClips,
+  readLocalLibrarySignals,
+  recordDeadGlimpseClip,
+} from './glimpseIntelligence';
 
 const GUIDE_TARGET = 44;
 const REEL_RAIL_WIDTH = 48;
@@ -72,6 +81,9 @@ export default function GlimpseScreen() {
   const [filters, setFilters] = useState<Record<GlimpseTab, GlimpseFilters>>({ discover: defaultGlimpseFilters(), liked: defaultGlimpseFilters() });
   const [muted, setMuted] = useState(local.preferences.startMuted);
   const [failed, setFailed] = useState<Map<string, GlimpseVideoFailure>>(() => new Map());
+  const [deadVideoKeys, setDeadVideoKeys] = useState<ReadonlySet<string>>(() => readDeadGlimpseClips());
+  const sessionRef = useRef(createGlimpseSessionSignals());
+  const activeEnteredAt = useRef<number>(0);
   const [pageHeight, setPageHeight] = useState(0);
   const [pageWidth, setPageWidth] = useState(0);
   const [previousTop, setPreviousTop] = useState<number | null>(null);
@@ -88,13 +100,41 @@ export default function GlimpseScreen() {
     previousView.current = viewKey; cancelAdvance(); setFailed(new Map());
     setSelectedIds(value => ({ ...value, discover: null }));
   }, [viewKey]);
-  const feed = useGlimpseFeed(enabled, budget.titleBatch, initialPosition?.tab === 'discover' ? initialPosition.reel : null, feedView);
+  const librarySignals = useMemo(
+    () => (local.preferences.useLibrarySignals ? readLocalLibrarySignals() : { saved: {}, watched: {} }),
+    [local.preferences.useLibrarySignals, focused],
+  );
+  const tasteProfile = useMemo(() => buildGlimpseTasteProfile({
+    likedReels: likes.reels,
+    librarySaved: librarySignals.saved,
+    libraryWatched: librarySignals.watched,
+    useLibrary: local.preferences.useLibrarySignals,
+  }), [likes.reels, librarySignals, local.preferences.useLibrarySignals]);
+  const feed = useGlimpseFeed(enabled, budget.titleBatch, initialPosition?.tab === 'discover' ? initialPosition.reel : null, feedView, {
+    rotationSeed: sessionRef.current.seed,
+    topGenreIds: local.preferences.smartRecommendations ? tasteProfile.topGenreIds : undefined,
+    enableRss: true,
+    deadVideoKeys,
+  });
   const baseReels = tab === 'liked' ? likes.reels : feed.reels;
   const feedOrder = useRef(new GlimpseFeedOrder()).current;
   const reels = useMemo(() => {
-    const sorted = rankGlimpseSearch(sortGlimpseReels(filterGlimpseReels(baseReels, filters[tab], queries[tab]), local.preferences.sorts[tab]), queries[tab]);
-    return tab === 'discover' ? feedOrder.order(viewKey + ':' + local.preferences.sorts.discover, sorted, selectedIds.discover, positions.current.discover) : sorted;
-  }, [baseReels, filters, queries, tab, local.preferences.sorts, viewKey, selectedIds.discover, feedOrder]);
+    const filtered = filterGlimpseReels(baseReels, filters[tab], queries[tab]);
+    const sorted = rankGlimpseSearch(sortGlimpseReels(filtered, local.preferences.sorts[tab]), queries[tab]);
+    if (tab !== 'discover') return sorted;
+    const ranked = !queries.discover.trim() && local.preferences.sorts.discover === 'manual'
+      ? rankGlimpseReelsIntelligent({
+          reels: sorted,
+          profile: tasteProfile,
+          session: sessionRef.current,
+          smartRecommendations: local.preferences.smartRecommendations,
+          clipMix: local.preferences.clipMix,
+          isSearch: false,
+        })
+      : sorted;
+    const orderKey = viewKey + ':' + local.preferences.sorts.discover + ':' + (local.preferences.smartRecommendations ? 'smart' : 'plain') + ':' + local.preferences.clipMix;
+    return feedOrder.order(orderKey, ranked, selectedIds.discover, positions.current.discover);
+  }, [baseReels, filters, queries, tab, local.preferences.sorts, local.preferences.smartRecommendations, local.preferences.clipMix, viewKey, selectedIds.discover, feedOrder, tasteProfile]);
   const selectedIndex = reels.findIndex(reel => reel.id === selectedIds[tab]);
   const index = selectedIndex >= 0 ? selectedIndex : Math.min(positions.current[tab], Math.max(0, reels.length - 1));
   positions.current[tab] = index;
@@ -106,6 +146,19 @@ export default function GlimpseScreen() {
     navigating: navigating || controlsBlocked || sortVisible,
     reelId: current && !failed.has(current.id) ? current.id : null });
   const activeRef = useRef(active); activeRef.current = active;
+  useEffect(() => {
+    if (active) activeEnteredAt.current = Date.now();
+  }, [active]);
+  const noteSessionSignal = (reel: GlimpseReel | undefined, kind: 'skip' | 'engage') => {
+    if (!reel || tab !== 'discover') return;
+    const genres = reel.catalog?.genreIds || [];
+    if (kind === 'skip') {
+      sessionRef.current.skippedIds.add(reel.id);
+      for (const gid of genres) sessionRef.current.skippedGenres[gid] = (sessionRef.current.skippedGenres[gid] || 0) + 1;
+    } else {
+      for (const gid of genres) sessionRef.current.engagedGenres[gid] = (sessionRef.current.engagedGenres[gid] || 0) + 1;
+    }
+  };
   feed.activeId.current = selectedIds.discover || feed.reels[0]?.id || null;
   const select = (id: string | null) => setSelectedIds(value => value[tab] === id ? value : ({ ...value, [tab]: id }));
   useEffect(() => { setMuted(local.preferences.startMuted); }, [local.preferences.startMuted]);
@@ -141,6 +194,9 @@ export default function GlimpseScreen() {
   };
   const settle = (offset: number) => {
     const next = settledGlimpseIndex(offset, pageHeight, reels.length);
+    if (next > index && activeEnteredAt.current > 0 && Date.now() - activeEnteredAt.current < 3000) {
+      noteSessionSignal(reels[index], 'skip');
+    }
     select(reels[next]?.id || null);
     list.current?.scrollToOffset({ offset: next * pageHeight, animated: false });
     dragging.current = false; interaction.current = false;
@@ -151,6 +207,9 @@ export default function GlimpseScreen() {
   const nextReel = (id: string, automatic = false, skipUnavailable = false) => {
     const from = reels.findIndex(reel => reel.id === id);
     if (from < 0) return;
+    if (!automatic && !skipUnavailable && activeEnteredAt.current > 0 && Date.now() - activeEnteredAt.current < 3000) {
+      noteSessionSignal(reels[from], 'skip');
+    }
     cancelAdvance();
     const next = reels.findIndex((reel, offset) => offset > from && (!skipUnavailable || !failed.has(reel.id)));
     if (next >= 0) { move(next); return; }
@@ -173,6 +232,9 @@ export default function GlimpseScreen() {
   const leave = (destination: Parameters<typeof router.push>[0]) => {
     cancelAdvance(); interaction.current = true; setNavigating(true); router.push(destination);
   };
+  const activeHubLabel = filters[tab].channel && filters[tab].channel !== 'all'
+    ? GLIMPSE_SCENE_HUB_OPTIONS.find(option => option.id === filters[tab].channel)?.label || filters[tab].channel
+    : null;
   const noMatches = baseReels.length > 0 && reels.length === 0;
   const header = <MobilePageHeader eyebrow="DISCOVER STORIES" title="Glimpse" compact={controlsExpanded} subtitle={isLandscape || controlsExpanded ? undefined : 'Discover stories through a clip.'}
       guide={!isLandscape ? <GlimpseGuide /> : undefined}
@@ -232,13 +294,17 @@ export default function GlimpseScreen() {
                   interaction.current = false; setNavigating(false); AccessibilityInfo.announceForAccessibility('YouTube could not open. Please try again.');
                 }); });
               }} liked={likes.document.records[item.id]?.tombstone === false}
-              likesUnavailable={likes.unavailable} onLike={() => likes.toggle(item)} onMute={() => setMuted(value => !value)}
+              likesUnavailable={likes.unavailable} onLike={() => { noteSessionSignal(item, 'engage'); likes.toggle(item); }} onMute={() => setMuted(value => !value)}
               hasPrevious={itemIndex > 0} hasNext={itemIndex + 1 < reels.length} onPrevious={() => { cancelAdvance(); move(itemIndex - 1); }} onNext={() => nextReel(item.id)}
               onEnded={() => { if (local.preferences.autoAdvance && activeRef.current === item.id && !interaction.current && !controlsOcclusion.current) nextReel(item.id, true); }}
               onFailure={reason => {
-                setFailed(value => new Map([...value, [item.id, reason || { kind: 'unknown', code: null }] as const].slice(-512)));
+                const failure = reason || { kind: 'unknown', code: null };
+                if (failure.kind === 'embedding' || failure.kind === 'unavailable') {
+                  setDeadVideoKeys(recordDeadGlimpseClip(item.video.key));
+                }
+                setFailed(value => new Map([...value, [item.id, failure] as const].slice(-512)));
                 if (tab === 'discover' && activeRef.current === item.id && !interaction.current && !controlsOcclusion.current) nextReel(item.id, false, true);
-              }} onView={() => leave(glimpseDestination(item))} />
+              }} onView={() => { noteSessionSignal(item, 'engage'); leave(glimpseDestination(item)); }} />
             </View>
           </View>} /> : <View style={styles.empty}>
           {enabled && feed.status === 'loading' && !noMatches && <ActivityIndicator color={theme.accent} />}
@@ -249,7 +315,7 @@ export default function GlimpseScreen() {
           <Text style={[styles.emptyCopy, { color: theme.textSecondary }]}>
             {noMatches ? tab === 'liked' ? 'No saved clips match these filters.' : 'No clips match your search and filters.' : tab === 'liked' ? 'Like a clip to keep it here. Streaming needs a connection.'
               : !network.remoteReady ? 'Saved content remains available. Glimpse will resume when connected.'
-                : feed.status === 'error' ? glimpseLoadFailureCopy(feed.failure) : feed.exhausted ? queries[tab].trim() ? 'No clips are available for this search. Try another title or adjust filters.' : 'You’ve reached the end. Try another region or title.' : 'Clips load automatically as you explore.'}
+                : feed.status === 'error' ? glimpseLoadFailureCopy(feed.failure) : feed.exhausted ? queries[tab].trim() ? 'No clips are available for this search. Try another title or adjust filters.' : activeHubLabel ? 'No recent clips from ' + activeHubLabel + ' matched right now. Choose All hubs or try again later.' : 'You’ve reached the end. Try another region or title.' : 'Clips load automatically as you explore.'}
           </Text>
           {enabled && feed.status === 'error' && !feed.exhausted && <Pressable accessibilityRole="button" accessibilityLabel="Retry Glimpse clips"
             onPress={() => void feed.loadMore()} style={[styles.retry, { backgroundColor: theme.accentSoft }]}>
@@ -280,7 +346,8 @@ export default function GlimpseScreen() {
           {!network.remoteReady ? 'Streaming unavailable offline' : tab === 'liked' ? 'Liked clips stay on this device.'
             : feed.status === 'error' ? glimpseLoadFailureCopy(feed.failure)
             : waitingForNext ? 'Finding the next clip…' : feed.status === 'loading' ? 'Finding more clips…'
-              : feed.exhausted && index === reels.length - 1 ? queries[tab].trim() ? 'No more clips for this search.' : 'You’ve reached the end.' : 'Swipe to explore'}
+              : feed.exhausted && index === reels.length - 1 ? queries[tab].trim() ? 'No more clips for this search.' : activeHubLabel ? 'Latest clips from ' + activeHubLabel + '. Choose All hubs for more.' : 'You’ve reached the end.'
+              : tab === 'discover' && !queries.discover.trim() && local.preferences.smartRecommendations && local.preferences.sorts.discover !== 'manual' ? 'Sorted by ' + MOBILE_LIBRARY_SORT_SHORT_LABELS[local.preferences.sorts.discover] + ' · Switch to Manual for smart picks' : 'Swipe to explore'}
         </Text>
         {enabled && feed.status === 'error' && !feed.exhausted && <Pressable accessibilityRole="button"
           accessibilityLabel="Retry Glimpse clips" style={styles.more} onPress={() => void feed.loadMore()}><Text style={{ color: theme.accent }}>Retry</Text></Pressable>}

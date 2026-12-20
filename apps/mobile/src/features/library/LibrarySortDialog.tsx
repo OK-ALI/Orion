@@ -1,4 +1,5 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { Ionicons } from '@expo/vector-icons';
 import { ArcticModalScrim, usesInheritedArcticModalStatusBar } from '../../components/ArcticModalStatusBar';
 import { useOrionTheme } from '../../context/ThemeContext';
@@ -42,7 +43,7 @@ export function LibrarySortDialog({
         onPress={onDismiss}
       >
         {inheritedStatusBar && <ArcticModalScrim />}
-        <Pressable
+        <Pressable feedback="none"
           accessibilityRole="none"
           accessibilityViewIsModal
           onPress={(event) => event.stopPropagation()}

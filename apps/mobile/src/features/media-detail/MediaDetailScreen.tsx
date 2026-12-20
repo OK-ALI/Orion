@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet, Image, ScrollView, ActivityIndicator, Pressable, FlatList, useWindowDimensions, Modal, Share } from 'react-native';
+import { View, Text, StyleSheet, Image, ScrollView, ActivityIndicator, FlatList, useWindowDimensions, Modal, Share } from 'react-native';
+import { Pressable } from '../../components/TouchFeedbackControls';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { spacing } from '@orion/shared/tokens';
