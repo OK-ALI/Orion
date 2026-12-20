@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DownloadIcon, SearchIcon } from "../../components/common/Icons";
 import DesktopPageHeader from "../../components/common/DesktopPageHeader";
+import OrionGuideModal from "../../components/common/OrionGuideModal";
 import SubtitleDownloaderModal from "../../components/SubtitleDownloaderModal";
 import { storage, STORAGE_KEYS } from "../../services/settingsStore";
 import LocalPlayer from "./components/LocalPlayer";
@@ -43,6 +44,9 @@ export default function DownloadsPage({
   const [expandedGroups, setExpandedGroups] = useState(() => new Set());
   const [now, setNow] = useState(Date.now());
   const [backupStates, setBackupStates] = useState({});
+  const [showGuide, setShowGuide] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
   const searchRef = useRef(null);
 
   const backupToCloud = async (item) => {
@@ -152,23 +156,80 @@ export default function DownloadsPage({
     if (!window.confirm("Remove all failed download records? Partial files for these tasks will also be cleaned up.")) return;
     for (const item of downloads.filter((entry) => statusGroup(entry.status) === "failed")) await remove(item);
   };
+  useEffect(() => {
+    const alive = new Set(downloads.map((d) => d.id));
+    setSelectedIds((prev) => {
+      const next = new Set([...prev].filter((id) => alive.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [downloads]);
+  const visibleItems = useMemo(
+    () => visible.flatMap((row) => (row.kind === "series" ? row.items : [row.item])),
+    [visible],
+  );
+  const toggleSelectItem = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+  const toggleSelectSeries = (items) => {
+    const allSelected = items.every((item) => selectedIds.has(item.id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const item of items) {
+        if (allSelected) next.delete(item.id);
+        else next.add(item.id);
+      }
+      return next;
+    });
+  };
+  const exitSelectMode = () => {
+    setSelecting(false);
+    setSelectedIds(new Set());
+  };
+  const deleteSelected = async () => {
+    const targets = downloads.filter((entry) => selectedIds.has(entry.id));
+    if (!targets.length) return;
+    const label = targets.length === 1 ? "1 download" : `${targets.length} downloads`;
+    if (!window.confirm(`Delete ${label}? Completed video files and partial downloads for the selected items will be removed from disk.`)) return;
+    setActionError("");
+    for (const item of targets) await remove(item);
+    exitSelectMode();
+  };
 
   const renderTaskCard = (item, nested = false) => {
     const paused = ["paused", "interrupted"].includes(item.status);
     const failed = statusGroup(item.status) === "failed";
     const completed = item.status === "completed";
     const isExpanded = expanded.has(item.id);
+    const isSelected = selectedIds.has(item.id);
     const isUploading = backupStates[item.id] === "uploading" || item.uploading;
     const elapsed = Math.max(0, ((item.completedAt || now) - (item.startedAt || now)) / 1000);
     const bytes = item.downloadedBytes ? `${formatBytes(item.downloadedBytes)}${item.totalBytes ? ` / ${formatBytes(item.totalBytes)}` : ""}` : item.size;
     return (
-      <article key={item.id} data-download-id={item.id} className={`download-card${nested ? " download-episode-card" : ""}${highlightId === item.id ? " highlighted" : ""}${isExpanded ? " expanded" : ""}`}>
+      <article key={item.id} data-download-id={item.id} className={`download-card${nested ? " download-episode-card" : ""}${highlightId === item.id ? " highlighted" : ""}${isExpanded ? " expanded" : ""}${selecting && isSelected ? " is-selected" : ""}`}>
         {nested ? <span className="download-episode-number">{item.episode != null ? `E${item.episode}` : "EP"}</span> : item.posterPath ? <img src={`https://image.tmdb.org/t/p/w185${item.posterPath}`} alt="" /> : <div className="download-card-poster"><DownloadIcon size={24} /></div>}
         <div className="download-card-body">
           <div className="download-card-title">
-            <div>
-              <h3 title={item.name}>{nested && item.episode != null ? item.episodeTitle || `Episode ${item.episode}` : item.name}</h3>
-              <p>{isEpisodeDownload(item) ? `${item.season != null ? item.season === 0 ? "Specials" : `Season ${item.season}` : "Episode"}${item.episode != null ? ` · Episode ${item.episode}` : ""}` : "Movie"} · {item.qualityPreset === "best" || !item.qualityPreset ? "Best quality" : `${item.qualityPreset}p`}</p>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              {selecting && (
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isSelected ? "true" : "false"}
+                  aria-label={`Select ${item.name}`}
+                  className={`download-select-check${isSelected ? " is-checked" : ""}`}
+                  onClick={() => toggleSelectItem(item.id)}
+                >
+                  {isSelected ? "✓" : ""}
+                </button>
+              )}
+              <div style={{ minWidth: 0 }}>
+                <h3 title={item.name}>{nested && item.episode != null ? item.episodeTitle || `Episode ${item.episode}` : item.name}</h3>
+                <p>{isEpisodeDownload(item) ? `${item.season != null ? item.season === 0 ? "Specials" : `Season ${item.season}` : "Episode"}${item.episode != null ? ` · Episode ${item.episode}` : ""}` : "Movie"} · {item.qualityPreset === "best" || !item.qualityPreset ? "Best quality" : `${item.qualityPreset}p`}</p>
+              </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span className={`download-status ${statusGroup(item.status)}`}>{STATUS_LABEL[item.status] || item.status}</span>
@@ -301,6 +362,7 @@ export default function DownloadsPage({
           setSubtitleDownload((current) => current ? { ...current, subtitlePaths } : current);
         }}
       />}
+      {showGuide && <OrionGuideModal guideId="downloads" onClose={() => setShowGuide(false)} />}
       <DesktopPageHeader
         eyebrow="Offline media"
         title="Downloads"
@@ -312,7 +374,17 @@ export default function DownloadsPage({
             {downloads.some((item) => ["paused", "interrupted"].includes(item.status)) && <button className="btn btn-secondary" onClick={resumeAll}>Resume interrupted</button>}
             {counts.failed > 0 && <button className="btn btn-secondary" onClick={retryFailed}>Retry failed</button>}
             {counts.failed > 0 && <button className="btn btn-ghost" onClick={clearFailed}>Clear failed</button>}
+            {downloads.length > 0 && (
+              <button
+                type="button"
+                className={selecting ? "btn btn-primary" : "btn btn-secondary"}
+                onClick={() => (selecting ? exitSelectMode() : setSelecting(true))}
+              >
+                {selecting ? "Done" : "Select"}
+              </button>
+            )}
             <button className="btn btn-secondary" onClick={() => onSettings?.("downloads")}>Download settings</button>
+            <button type="button" className="orion-guide-trigger" aria-label="Downloads Guide" title="Downloads Guide" onClick={() => setShowGuide(true)}>?</button>
           </div>
         )}
       />
@@ -327,6 +399,39 @@ export default function DownloadsPage({
           <label className="downloads-search"><SearchIcon size={17} /><input ref={searchRef} value={query} onChange={(event) => setQuery(event.target.value)} onBlur={onSearchClose} placeholder="Search downloads" /></label>
         </div>
       </div>
+      {selecting && (
+        <div className="download-select-bar" role="region" aria-label="Download selection actions">
+          <span className="download-select-bar__count">
+            {selectedIds.size} selected
+          </span>
+          <div className="download-select-bar__actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={visibleItems.length === 0}
+              onClick={() => setSelectedIds(new Set(visibleItems.map((item) => item.id)))}
+            >
+              Select all ({visibleItems.length})
+            </button>
+            {selectedIds.size > 0 && (
+              <button type="button" className="btn btn-ghost" onClick={() => setSelectedIds(new Set())}>
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={selectedIds.size === 0}
+              onClick={deleteSelected}
+            >
+              Delete selected ({selectedIds.size})
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={exitSelectMode}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {actionError && <div className="download-error" role="alert">{actionError}</div>}
 
       {visible.length === 0 ? (
@@ -335,6 +440,10 @@ export default function DownloadsPage({
         <div className="download-list">
           {visible.map((row) => row.kind === "series" ? <CompletedSeriesCard key={row.key} group={row}
             expanded={expandedGroups.has(row.key)} renderEpisode={renderTaskCard}
+            selectable={selecting}
+            selected={row.items.length > 0 && row.items.every((item) => selectedIds.has(item.id))}
+            indeterminate={row.items.some((item) => selectedIds.has(item.id)) && !row.items.every((item) => selectedIds.has(item.id))}
+            onToggleSelect={toggleSelectSeries}
             onToggle={() => setExpandedGroups((current) => { const next = new Set(current); next.has(row.key) ? next.delete(row.key) : next.add(row.key); return next; })}
           /> : renderTaskCard(row.item))}
         </div>

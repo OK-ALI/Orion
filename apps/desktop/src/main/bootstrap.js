@@ -60,6 +60,7 @@ const diagnosticsIpc = require("./ipc/diagnosticsIpc");
 const googleAuthIpc = require("./ipc/googleAuthIpc");
 const portableProfileIpc = require("./ipc/portableProfileIpc");
 const { createTrayController } = require("./app/tray");
+const { createAppIconController } = require("./app/appIcon");
 const { registerNotifications } = require("./app/notifications");
 const { createPopoutWindowController } = require("./player/popoutWindow");
 const localMedia = require("./player/localMedia");
@@ -92,6 +93,11 @@ const trayController = createTrayController({
   rootDir: ROOT_DIR,
   downloads: downloadsIpc,
   getMainWindow,
+});
+const appIconController = createAppIconController({
+  rootDir: ROOT_DIR,
+  getMainWindow,
+  tray: trayController,
 });
 
 const batteryService = createBatteryService({
@@ -137,7 +143,7 @@ function createWindow() {
   storageIpc.applySecretMigrationIfNeeded();
   downloadsIpc.loadDownloads();
   blockStats.loadBlockStats();
-  trayController.create();
+  trayController.create(appIconController.getInitialTrayIconPath());
   trayController.startDownloadMonitor();
 
 
@@ -149,9 +155,7 @@ function createWindow() {
     minWidth: 940,
     minHeight: 560,
     backgroundColor: "#0a0a0f",
-    icon: app.isPackaged
-  ? path.join(process.resourcesPath, "icon.png")
-  : path.join(ROOT_DIR, "public", "icon.png"),
+    icon: appIconController.getInitialWindowIconPath(),
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
     frame: process.platform !== "win32",
     webPreferences: {
@@ -562,6 +566,7 @@ if (!gotTheLock) {
   });
 
   app.whenReady().then(() => {
+    appIconController.registerIpc();
     cinemaSourceHealthIpc.register();
     batteryService.register();
     performanceCoordinator.register();

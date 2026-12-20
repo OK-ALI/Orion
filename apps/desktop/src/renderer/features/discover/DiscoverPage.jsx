@@ -3,6 +3,7 @@ import { tmdbFetch } from "../../services/tmdb";
 import MediaCard from "../../components/media/MediaCard";
 import CinemaAvailabilityNotice from "../../components/common/CinemaAvailabilityNotice";
 import DesktopPageHeader from "../../components/common/DesktopPageHeader";
+import OrionGuideModal from "../../components/common/OrionGuideModal";
 import { REGION_PRESETS, SUBFILTER_PRESETS, getRegionQueryParams } from "../../shared/utils/discoverRegions";
 import { storage, STORAGE_KEYS } from "../../services/settingsStore";
 import { PROVIDER_HUBS, WORLD_HUBS, findProviderIds, inferWatchRegion } from "./discoveryHubs";
@@ -77,6 +78,7 @@ export default function DiscoverPage({ apiKey, onNavigate, offline = false, conn
   const [regionResolved, setRegionResolved] = useState(false);
   const [resultsResolved, setResultsResolved] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const [showGuide, setShowGuide] = useState(false);
   const discoverRequestRef = useRef(0);
   const requestError = (selectedGenre ? resultsError : regionError) || providerError;
   const unavailableReason = requestError || (!apiKey ? "Cinema discovery needs an available metadata service." : "");
@@ -255,6 +257,7 @@ export default function DiscoverPage({ apiKey, onNavigate, offline = false, conn
         retained={(selectedGenre ? items.length > 0 : regionItems.length > 0) || providerReady}
         onNavigate={onNavigate} onCheckConnection={onCheckConnection} onRetry={() => setRetryKey((value) => value + 1)}
       />
+      {showGuide && <OrionGuideModal guideId="discover" onClose={() => setShowGuide(false)} />}
       {/* ── Page Header ── */}
       <div className="discover-header">
         <DesktopPageHeader
@@ -262,6 +265,8 @@ export default function DiscoverPage({ apiKey, onNavigate, offline = false, conn
           title="Discover"
           subtitle="Explore providers, story worlds, genres, and regions."
           actions={(
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" className="orion-guide-trigger" aria-label="Discover Guide" title="Discover Guide" onClick={() => setShowGuide(true)}>?</button>
             <div className="type-toggle">
               <button
                 className={`toggle-btn ${type === "all" ? "active" : ""}`}
@@ -281,6 +286,7 @@ export default function DiscoverPage({ apiKey, onNavigate, offline = false, conn
               >
                 TV Shows
               </button>
+            </div>
             </div>
           )}
         />

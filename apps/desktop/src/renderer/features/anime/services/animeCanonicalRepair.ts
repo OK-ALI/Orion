@@ -36,9 +36,18 @@ export async function resolveCanonicalAnimeEpisode(catalog:AnimeCatalogEvidence,
 }
 
 /** Films have canonical identity, without invented catalog season/episode fields. */
+const stripMovieSuffix = (title: string) => title.replace(/\s*(?:\(\s*movie\s*\)|:\s*the\s+movie|\bthe\s+movie\b)\s*$/i, '').trim();
 export async function resolveCanonicalAnimeMovie(id:string,titles:string[],year:number,lookup:typeof lookupAnimeEntries,signal:AbortSignal,diagnostic:AnimeIdentityDiagnosticSink):Promise<CanonicalAnimeResult>{
   if(!Number.isInteger(year)||year<1900||year>2200){emit(diagnostic,{stage:'decision',outcome:'rejected',reason:'invalid-catalog-year'});return {state:'blocked',reason:'invalid-catalog-year'};}
-  const match=(entries:AnimeEntry[])=>[...new Map(entries.filter(entry=>Number.isSafeInteger(entry.id)&&entry.id>0&&entry.format==='MOVIE'&&entry.year===year&&exactAnimeTitle(titles,entry.titles)).map(entry=>[entry.id,entry])).values()];
+  const uniqueMovies=(entries:AnimeEntry[],predicate:(entry:AnimeEntry)=>boolean)=>[...new Map(entries.filter(entry=>Number.isSafeInteger(entry.id)&&entry.id>0&&entry.format==='MOVIE'&&predicate(entry)).map(entry=>[entry.id,entry])).values()];
+  const match=(entries:AnimeEntry[])=>{
+    const exact=uniqueMovies(entries,entry=>entry.year===year&&exactAnimeTitle(titles,entry.titles));
+    if(exact.length>0)return exact;
+    const adjacent=uniqueMovies(entries,entry=>Number.isInteger(entry.year)&&Math.abs(entry.year-year)<=1&&exactAnimeTitle(titles,entry.titles));
+    if(adjacent.length>0)return adjacent;
+    const strippedCatalog=titles.map(stripMovieSuffix).filter(Boolean);
+    return uniqueMovies(entries,entry=>Number.isInteger(entry.year)&&Math.abs(entry.year-year)<=1&&exactAnimeTitle(strippedCatalog,entry.titles.map(stripMovieSuffix).filter(Boolean)));
+  };
   let candidates=match(await lookup(titles,signal,{diagnostic}));
   if(candidates.length!==1){const refreshOptions={diagnostic,forceRefresh:true};candidates=match(await lookup(titles,signal,refreshOptions));}
   if(signal.aborted)return {state:'blocked',reason:'lookup-cancelled'};

@@ -5,6 +5,7 @@ import { AGE_LIMIT_OPTIONS } from "../settingsConstants";
 import { CleanRow, SettingsSelect, Toggle } from "../components/SettingsControls";
 import { VersionSection, HomeLayoutSection, BackupRestoreSection } from "../sections/GeneralSettings";
 import { AppearanceSection } from "../sections/InterfaceSettings";
+import { AppIconSection } from "../sections/AppIconSection";
 import { LibraryPrivacySection, StartPageSection, CloseBehaviorSection, TmdbLanguageSection } from "../sections/LibrarySettings";
 import { SubtitleSettingsSection, NotificationsSection } from "../sections/SubtitleSettings";
 import { SectionGroupHeader, Divider, SystemCheckSection, DownloaderToolsSection } from "../sections/SystemSettings";
@@ -26,5 +27,7 @@ export default function InterfaceSettingsGroup({
           <CloseBehaviorSection />
           <Divider />
           <AppearanceSection sectionRef={secAppearance} />
+          <Divider />
+          <AppIconSection />
         </div>;
 }

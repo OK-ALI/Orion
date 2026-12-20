@@ -257,6 +257,23 @@ export const SECTION_NAV = [
     ],
   },
   {
+    id: "glimpse",
+    label: "Glimpse",
+    icon: "◈",
+    keywords: [
+      "glimpse",
+      "clips",
+      "scenes",
+      "hubs",
+      "muted",
+      "auto-advance",
+      "ambient",
+      "recommendations",
+      "smart picks",
+      "remember",
+    ],
+  },
+  {
     id: "storage",
     label: "Storage & Data",
     icon: "🗄",

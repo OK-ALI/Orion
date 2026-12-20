@@ -181,11 +181,11 @@ function createTrayController({ rootDir, downloads, getMainWindow }) {
     });
   }
 
-  const create = () => {
+  const create = (customIconPath) => {
     if (tray) return;
-    const iconPath = app.isPackaged
+    const iconPath = customIconPath || (app.isPackaged
       ? path.join(process.resourcesPath, "icon.png")
-      : path.join(rootDir, "public", "icon.png");
+      : path.join(rootDir, "public", "icon.png"));
     const trayIcon = nativeImage.createFromPath(iconPath);
     if (trayIcon.isEmpty()) {
       console.error("Tray icon failed to load:", iconPath);
@@ -225,10 +225,23 @@ function createTrayController({ rootDir, downloads, getMainWindow }) {
     tray = null;
   };
 
+  const setIcon = (iconPath) => {
+    if (!tray || !iconPath) return false;
+    try {
+      const next = nativeImage.createFromPath(iconPath);
+      if (next.isEmpty()) return false;
+      tray.setImage(next);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return {
     create,
     destroy,
     isMiniPlayerActive: () => miniPlayerActive,
+    setIcon,
     setMiniPlayerStatus,
     setBatteryStatus,
     showBalloonOnce,

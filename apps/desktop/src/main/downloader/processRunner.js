@@ -43,6 +43,10 @@ function killProcessTree(proc) {
   } catch {}
 }
 
+function isRetryableNetworkFailure(message) {
+  return /\b(timed?\s*out|timeout|econnreset|econnrefused|enotfound|ehostunreach|enetunreach|etimedout|getaddrinfo|connection (?:reset|refused|closed|aborted)|network is unreachable|temporary failure in name resolution|could not resolve host|failed to establish a new connection|incomplete read|ssl.*eof|broken pipe)\b/i.test(String(message || ""));
+}
+
 function trackProcess(context, id, proc, name, downloadPath, logPath, cookiePath, cleanup, verificationTools = {}) {
   const { activeProcs, killProcessTree, saveDownloads, sendProgress } = context;
   let lastProgressAt = Date.now();
@@ -71,13 +75,16 @@ function trackProcess(context, id, proc, name, downloadPath, logPath, cookiePath
     if (idx === -1) return;
 
     if (/HTTP Error (?:401|403)|\bForbidden\b/i.test(trimmed)
-      && Number(context.downloads[idx].downloadedBytes || 0) === 0) {
+      && Number(context.downloads[idx].downloadedBytes || 0) === 0
+      && Number(context.downloads[idx].completedFragments || 0) === 0
+      && Number(context.downloads[idx].progress || 0) === 0) {
       const entry = context.downloads[idx];
       entry.status = "failed";
       entry.failureCode = "request_context_rejected";
+      entry.retryableOnReconnect = false;
       entry.lastMessage = "The source rejected the first media request. Resolve the download again or choose another source.";
       entry.completedAt = Date.now();
-      sendProgress({ id, status: "failed", failureCode: entry.failureCode, lastMessage: entry.lastMessage });
+      sendProgress({ id, status: "failed", failureCode: entry.failureCode, retryableOnReconnect: false, lastMessage: entry.lastMessage });
       saveDownloads();
       killProcessTree(proc);
       return;
@@ -333,12 +340,14 @@ function trackProcess(context, id, proc, name, downloadPath, logPath, cookiePath
       "Download stalled: no fragment, byte, or retry activity for 5 minutes. The streaming source likely stopped responding.";
     entry.status = "failed";
     entry.completedAt = Date.now();
+    entry.retryableOnReconnect = true;
     entry.lastMessage = msg;
     entry.speed = "0 MB/s";
     appendLog(msg);
     sendProgress({
       id,
       status: "failed",
+      retryableOnReconnect: true,
       lastMessage: msg,
       speed: "0 MB/s",
     });
@@ -452,12 +461,15 @@ function trackProcess(context, id, proc, name, downloadPath, logPath, cookiePath
       entry.status = "failed";
       entry.completedAt = Date.now();
       entry.failureCode = /downloaded file is empty|empty file/i.test(errorLine) ? "empty_media" : "downloader_exit";
+      entry.retryableOnReconnect = entry.failureCode !== "empty_media"
+        && !/HTTP Error (?:401|403)|\bForbidden\b/i.test(errorLine)
+        && isRetryableNetworkFailure(errorLine || stderrBuf);
       entry.lastMessage = entry.failureCode === "empty_media"
         ? "The source returned no downloadable media. Resolve the download again or choose another source."
         : errorLine
           ? `${safeDiagnosticLine(errorLine)} (exit ${code})`
         : `Download failed (exit code ${code})`;
-      sendProgress({ id, status: "failed", lastMessage: entry.lastMessage, completedAt: entry.completedAt, logPath: entry.logPath });
+      sendProgress({ id, status: "failed", retryableOnReconnect: entry.retryableOnReconnect, lastMessage: entry.lastMessage, completedAt: entry.completedAt, logPath: entry.logPath });
       saveDownloads();
       return;
     }
@@ -593,4 +605,4 @@ function trackProcess(context, id, proc, name, downloadPath, logPath, cookiePath
   });
 }
 
-module.exports = { killProcessTree, parseByteSize, parseClock, trackProcess };
+module.exports = { isRetryableNetworkFailure, killProcessTree, parseByteSize, parseClock, trackProcess };

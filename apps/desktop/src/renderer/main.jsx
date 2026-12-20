@@ -20,6 +20,7 @@ import "@fontsource/space-grotesk/latin-500.css";
 import "@fontsource/space-grotesk/latin-600.css";
 import "@fontsource/space-grotesk/latin-700.css";
 import App from "./app/App";
+import "./components/common/orionGuide.css";
 import WelcomeGate from './app/welcome/WelcomeGate';
 import {snapshotWelcomeAudience} from './app/welcome/welcomeState';
 import { MusicProvider } from "./features/music/context/MusicProvider";

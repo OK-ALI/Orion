@@ -1,5 +1,6 @@
 import { useEffect,useRef,useState } from 'react';
 import FeedbackDialog from './FeedbackDialog';
+import OrionGuideModal from '../../components/common/OrionGuideModal';
 import { FEEDBACK_AREAS,TYPE_LABELS,distinctReportText } from './feedbackPresentation';
 import './feedback.css';
 const errors={ENCRYPTION_UNAVAILABLE:'Secure storage is unavailable. Your report has not been sent.',STORAGE_UNAVAILABLE:'Orion could not read or save Feedback securely. Your existing data has been preserved.',
@@ -11,7 +12,7 @@ function ReportContent({report}){return <><h2>{report.subject}</h2>{distinctRepo
   {report.severity&&<p>Severity: {report.severity}</p>}
   <p>Diagnostics: {report.diagnosticsIncluded?'Included':'Not included'} · Screenshot: {report.screenshotIncluded?'Included':'Not included'}</p></>;}
 export default function FeedbackPage({onBack,initialError}){
-  const [state,setState]=useState(null),[error,setError]=useState(initialError||''),[busy,setBusy]=useState(false),[mode,setMode]=useState('form'),[receipt,setReceipt]=useState(null),[preview,setPreview]=useState(null),[discard,setDiscard]=useState(false),[copied,setCopied]=useState(false);
+  const [state,setState]=useState(null),[error,setError]=useState(initialError||''),[busy,setBusy]=useState(false),[mode,setMode]=useState('form'),[receipt,setReceipt]=useState(null),[preview,setPreview]=useState(null),[discard,setDiscard]=useState(false),[copied,setCopied]=useState(false),[showGuide,setShowGuide]=useState(false);
   const serial=useRef(Promise.resolve()),latest=useRef(null),alive=useRef(true),sending=useRef(false);
   useEffect(()=>{alive.current=true;window.electron?.feedbackState?.().then(result=>{if(!alive.current)return;if(result.ok){setState(result.data);latest.current=result.data.draft;}else setError(result.error);});return()=>{alive.current=false;};},[]);
   function apply(result){if(!alive.current)return result;if(result?.ok){setState(result.data);latest.current=result.data.draft;setError('');}else setError(result?.error||'UNCONFIRMED');return result;}
@@ -29,7 +30,7 @@ export default function FeedbackPage({onBack,initialError}){
   async function newReport(){const result=await action(()=>window.electron.feedbackBegin({area:'Other',online:navigator.onLine}));if(result?.ok){setMode('form');setReceipt(null);}}
   async function addInformation(id){const result=await action(()=>window.electron.feedbackFollowup(id));if(result?.ok){setMode('form');setReceipt(null);}}
   const draft=state?.draft,locked=busy||draft?.frozen;
-  return <div className="feedback-page" onKeyDownCapture={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'&&['INPUT','TEXTAREA'].includes(event.target.tagName))event.stopPropagation();}}><header className="feedback-page-header"><div><span className="eyebrow">Your voice</span><h1>{mode==='sent'?'Feedback sent':mode==='history'?'Feedback History':'Feedback Center'}</h1></div><button className="btn btn-secondary" onClick={onBack}>Back</button></header>
+  return <div className="feedback-page" onKeyDownCapture={event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'&&['INPUT','TEXTAREA'].includes(event.target.tagName))event.stopPropagation();}}><header className="feedback-page-header"><div><span className="eyebrow">Your voice</span><h1>{mode==='sent'?'Feedback sent':mode==='history'?'Feedback History':'Feedback Center'}</h1></div><div style={{display:'flex',gap:8,alignItems:'center'}}><button type="button" className="orion-guide-trigger" aria-label="Feedback Guide" title="Feedback Guide" onClick={()=>setShowGuide(true)}>?</button><button className="btn btn-secondary" onClick={onBack}>Back</button></div></header>{showGuide&&<OrionGuideModal guideId="feedback" onClose={()=>setShowGuide(false)}/>}
     {error&&<p role="alert" className="feedback-error">{errors[error]||'Feedback is unavailable. Please try again.'}</p>}
     {!state&&!error&&<p role="status">Opening Feedback…</p>}
     {mode==='sent'&&receipt&&<section className="feedback-card"><h2>Thanks for helping improve Orion.</h2><p>Orion Feedback ID</p><p className="feedback-id">{receipt.feedbackId}</p>

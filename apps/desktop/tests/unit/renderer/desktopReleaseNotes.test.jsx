@@ -27,6 +27,7 @@ describe('Orion Release Notes presentation',()=>{
     expect(releaseDocument('desktop','stable','4.0.0').notes).not.toBe('# Desktop preview');
     expect(releaseDocument('mobile','stable','4.0.0').source).toBe('cached');
     expect(releaseDocument('mobile','preview','4.0.0').source).toBe('bundled');
-    expect(releaseDocument('mobile','stable','5.0.0')).toBeNull();
+    expect(releaseDocument('mobile','stable','5.0.0').source).toBe('bundled');
+    expect(releaseDocument('mobile','stable','6.0.0')).toBeNull();
   });
 });

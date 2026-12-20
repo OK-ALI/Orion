@@ -5,6 +5,7 @@ const FeedbackPage = lazy(() => import('../features/feedback/FeedbackPage'));
 const MusicPlanet = lazy(() => import("../features/music/MusicPlanet"));
 const HomePage = lazy(() => import("../features/home/HomePage"));
 const DiscoverPage = lazy(() => import("../features/discover/DiscoverPage"));
+const GlimpsePage = lazy(() => import("../features/glimpse/GlimpsePage"));
 const MoviePage = lazy(() => import("../features/movies/MoviePage"));
 const TVPage = lazy(() => import("../features/tv/TVPage"));
 const LibraryPage = lazy(() => import("../features/library/LibraryPage"));
@@ -44,6 +45,9 @@ export default function AppRoutes({ model }) {
       )}
       {page === "discover" && (
         <DiscoverPage apiKey={apiKey} onNavigate={navigate} offline={offline} connectionState={homeConnectionState} onCheckConnection={onCheckHomeConnection} isSaved={isSaved} watched={watched} />
+      )}
+      {page === "glimpse" && (
+        <GlimpsePage apiKey={apiKey} onNavigate={navigate} saved={savedList} watched={watched} offline={offline} />
       )}
       {page === "search" && (
         <SearchResultsPage
@@ -105,7 +109,7 @@ export default function AppRoutes({ model }) {
           history={history} inProgress={inProgress} saved={savedList} progress={progress}
           onSelect={handleSelectResult} watched={watched} onMarkWatched={markWatched}
           onMarkUnwatched={markUnwatched} onRemoveHistory={removeHistory}
-          onClearHistory={clearHistory} onReorderSaved={handleReorderSaved}
+          onClearHistory={clearHistory} onReorderSaved={handleReorderSaved} onImportItem={toggleSave}
           downloads={downloads}
           onHistory={addHistory} onSaveProgress={saveProgress} onOpenMiniPlayer={setMiniPlayer} onDeleteDownload={handleDeleteDownload}
         />

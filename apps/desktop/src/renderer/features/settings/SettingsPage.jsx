@@ -34,6 +34,7 @@ import { LibraryPrivacySection, StartPageSection, CloseBehaviorSection, TmdbLang
 import { SubtitleSettingsSection, NotificationsSection } from "./sections/SubtitleSettings";
 import { SectionGroupHeader, Divider, SystemCheckSection, DownloaderToolsSection } from "./sections/SystemSettings";
 import { SettingsTopBar } from "./SettingsTopBar";
+import OrionGuideModal from "../../components/common/OrionGuideModal";
 import { AGE_LIMIT_OPTIONS } from "./settingsConstants";
 import SettingsContent from "./SettingsContent";
 import { clearAllViewingState } from "../player/services/viewingReset";
@@ -161,6 +162,7 @@ export default function SettingsPage({
   const secLibrary = useRef(null);
   const secBackup = useRef(null);
   const secGoogle = useRef(null);
+  const secGlimpse = useRef(null);
   const secStorage = useRef(null);
 
   const sectionRefs = {
@@ -178,11 +180,13 @@ export default function SettingsPage({
     library: secLibrary,
     backup: secBackup,
     google: secGoogle,
+    glimpse: secGlimpse,
     storage: secStorage,
   };
 
   // Ref for find-in-page search scope
   const contentRef = useRef(null);
+  const [showGuide, setShowGuide] = useState(false);
 
   // Scroll to initial section if provided (e.g. when navigating from a modal)
   useEffect(() => {
@@ -356,15 +360,16 @@ export default function SettingsPage({
 
       {/* ── Sticky search & navigation bar ── */}
       <SettingsTopBar sectionRefs={sectionRefs} contentRef={contentRef} />
+      {showGuide && <OrionGuideModal guideId="settings" onClose={() => setShowGuide(false)} />}
 
               <SettingsContent model={{
           ageLimit, ageSaved, apiKey, apiKeySource, autoplayNextDuration,
           autoplayNextEnabled, autoplayNextLayout, contentRef, downloadPath,
           flash, handleClearCache, handleSavePath, handleSaveThreshold, introSkipMode,
-          onChangeApiKey,
+          onChangeApiKey, onOpenGuide: () => setShowGuide(true),
           pickFolder, ratingCountry, resetHovered, saveAgeSettings, saved, secBackup,
           secContent, secPerformance, secDownloads, secInterface, secAppearance, secMusicAppearance, secLibrary, secNotifications,
-          secPlayback, secSystemIntegration, secStorage, secSubtitles, secUpdates, secGoogle, setAgeLimit,
+          secPlayback, secSystemIntegration, secStorage, secSubtitles, secUpdates, secGoogle, secGlimpse, setAgeLimit,
           setAutoplayNextDuration, setAutoplayNextEnabled, setAutoplayNextLayout,
           setDownloadPath, setIntroSkipMode,
           setRatingCountry, setResetHovered, setShowDeleteDlConfirm, setShowProgressConfirm,

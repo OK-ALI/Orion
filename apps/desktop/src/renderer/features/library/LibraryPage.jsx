@@ -8,8 +8,13 @@ import { storage, STORAGE_KEYS } from "../../services/settingsStore";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import DesktopPageHeader from "../../components/common/DesktopPageHeader";
 import LocalPlayer from "../downloads/components/LocalPlayer";
+import CompletedSeriesCard from "../downloads/components/CompletedSeriesCard";
+import { buildDownloadRows, formatDownloadBytes } from "../downloads/services/downloadPresentation";
+import "../../styles/components/download-series.css";
 import { resetViewingToNotStarted } from "../player/services/viewingReset";
 import { getLibraryMediaType, isMediaItemWatched } from "../../shared/utils/library";
+import LibraryExchangeDialog from "./LibraryExchangeDialog";
+import OrionGuideModal from "../../components/common/OrionGuideModal";
 
 export default function LibraryPage({
   history,
@@ -23,6 +28,7 @@ export default function LibraryPage({
   onRemoveHistory,
   onClearHistory,
   onReorderSaved,
+  onImportItem,
   downloads = [],
   onHistory,
   onSaveProgress,
@@ -126,6 +132,8 @@ export default function LibraryPage({
   };
 
   const completedDownloads = useMemo(() => downloads.filter((item) => item.status === "completed"), [downloads]);
+  const completedDownloadRows = useMemo(() => buildDownloadRows(completedDownloads), [completedDownloads]);
+  const [expandedDownloadSeries, setExpandedDownloadSeries] = useState(() => new Set());
   const progressDetails = useMemo(() => storage.get(STORAGE_KEYS.PROGRESS_DETAILS) || {}, [progress]);
   // useLibraryState owns canonical Continue Watching eligibility, ordering,
   // and latest-episode-per-series collapse for every Desktop surface.
@@ -135,7 +143,7 @@ export default function LibraryPage({
     { id: "overview", label: "Overview", count: uniqueOverviewCount },
     { id: "continue", label: "Continue", count: continueItems.length },
     { id: "list", label: "My List", count: saved.length },
-    { id: "downloads", label: "Downloads", count: completedDownloads.length },
+    { id: "downloads", label: "Downloads", count: completedDownloadRows.length },
     { id: "history", label: "History", count: history.length },
   ];
 
@@ -249,6 +257,8 @@ export default function LibraryPage({
   const hasMoreHistory = historyVisibleCount < filteredHistory.length;
 
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [showExchange, setShowExchange] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
 
   const handleClearHistory = useCallback(() => {
     if (!onClearHistory) return;
@@ -271,6 +281,17 @@ export default function LibraryPage({
           eyebrow="Your collection"
           title="My Library"
           subtitle="Continue watching, saved titles, and recent history."
+          actions={(
+            <button
+              type="button"
+              className="orion-guide-trigger"
+              aria-label="Library Guide"
+              title="Library Guide"
+              onClick={() => setShowGuide(true)}
+            >
+              ?
+            </button>
+          )}
         />
         <div className="library-toolbar">
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your library" aria-label="Search your library" />
@@ -282,6 +303,9 @@ export default function LibraryPage({
           }} aria-label="Sort My List">
             {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
+          <button type="button" className="btn btn-secondary" onClick={() => setShowExchange(true)}>
+            Share / Import
+          </button>
         </div>
         <div className="library-tabs" role="tablist" aria-label="Library sections">
           {tabs.map((tab) => (
@@ -455,19 +479,48 @@ export default function LibraryPage({
         </div>
       )}
 
-      {(activeTab === "overview" || activeTab === "downloads") && completedDownloads.length > 0 && (
-        <div className="library-section">
-          <div className="library-section-title">Downloads ({completedDownloads.length})</div>
-          <div className="library-download-grid">
-            {completedDownloads.filter((item) => matchesQuery({ title: item.name })).map((download) => (
-              <article className="library-download-card" key={download.id}>
-                {download.posterPath ? <img src={imgUrl(download.posterPath, "w185")} alt="" /> : <div className="library-download-placeholder" />}
-                <div><strong>{download.name}</strong><span>{download.mediaType === "tv" ? `S${download.season}E${download.episode}` : "Movie"} · {download.qualityPreset === "best" ? "Best quality" : `${download.qualityPreset}p`}</span><button className="btn btn-primary btn--sm" onClick={() => setSelectedDownload(download)}>Play in Orion</button></div>
-              </article>
-            ))}
+      {(activeTab === "overview" || activeTab === "downloads") && completedDownloads.length > 0 && (() => {
+        const matchedRows = buildDownloadRows(completedDownloads.filter((item) => matchesQuery({ title: item.name })));
+        const seriesRows = matchedRows.filter((row) => row.kind === "series");
+        const standaloneRows = matchedRows.filter((row) => row.kind !== "series");
+        return (
+          <div className="library-section">
+            <div className="library-section-title">Downloads ({matchedRows.length})</div>
+            {seriesRows.length > 0 && (
+              <div className="download-list" style={{ marginBottom: standaloneRows.length ? 16 : 0 }}>
+                {seriesRows.map((row) => (
+                  <CompletedSeriesCard
+                    key={row.key}
+                    group={row}
+                    expanded={expandedDownloadSeries.has(row.key)}
+                    onToggle={() => setExpandedDownloadSeries((cur) => {
+                      const next = new Set(cur);
+                      next.has(row.key) ? next.delete(row.key) : next.add(row.key);
+                      return next;
+                    })}
+                    renderEpisode={(ep) => (
+                      <article className="library-download-card" key={ep.id} style={{ marginTop: 8 }}>
+                        {ep.posterPath ? <img src={imgUrl(ep.posterPath, "w185")} alt="" /> : <div className="library-download-placeholder" />}
+                        <div><strong>{ep.name}</strong><span>S{ep.season}E{ep.episode} · {ep.qualityPreset === "best" ? "Best quality" : `${ep.qualityPreset}p`}{ep.totalBytes ? ` · ${formatDownloadBytes(ep.totalBytes)}` : ""}</span><button className="btn btn-primary btn--sm" onClick={() => setSelectedDownload(ep)}>Play in Orion</button></div>
+                      </article>
+                    )}
+                  />
+                ))}
+              </div>
+            )}
+            {standaloneRows.length > 0 && (
+              <div className="library-download-grid">
+                {standaloneRows.map(({ item: download }) => (
+                  <article className="library-download-card" key={download.id}>
+                    {download.posterPath ? <img src={imgUrl(download.posterPath, "w185")} alt="" /> : <div className="library-download-placeholder" />}
+                    <div><strong>{download.name}</strong><span>{download.mediaType === "tv" ? `S${download.season}E${download.episode}` : "Movie"} · {download.qualityPreset === "best" ? "Best quality" : `${download.qualityPreset}p`}</span><button className="btn btn-primary btn--sm" onClick={() => setSelectedDownload(download)}>Play in Orion</button></div>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {(activeTab === "overview" || activeTab === "history") && history.length > 0 && (
         <div className="library-section">
@@ -713,6 +766,14 @@ export default function LibraryPage({
             onClearHistory?.();
           }}
           onCancel={() => setShowClearConfirm(false)}
+        />
+      )}
+      {showGuide && <OrionGuideModal guideId="library" onClose={() => setShowGuide(false)} />}
+      {showExchange && (
+        <LibraryExchangeDialog
+          saved={saved}
+          onImportItem={onImportItem}
+          onClose={() => setShowExchange(false)}
         />
       )}
       {selectedDownload && (

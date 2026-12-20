@@ -6,149 +6,10 @@ const crypto = require("crypto");
 const { secureStoreGet, secureStoreSet } = require("./storageIpc");
 const { clearGoogleSessionAndReload } = require("./googleAuthSession");
 const { prepareLegacySyncUploadPayload } = require("./legacyCloudSyncFence");
+const { getAuthResponsePage } = require("./authResponsePage");
 
 // Scopes: profile, email, openid, hidden appData folder for syncing, and drive.file for media locker
 const SCOPES = ["openid", "profile", "email", "https://www.googleapis.com/auth/drive.appdata", "https://www.googleapis.com/auth/drive.file"];
-
-
-function getAuthResponsePage(isSuccess, title, message, detailText) {
-  const iconColor = isSuccess ? "#48c774" : "#f14668";
-  const titleClass = isSuccess ? "title-success" : "title-error";
-  const iconSvg = isSuccess 
-    ? `<svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`
-    : `<svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
-
-  return `
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${title} - Orion</title>
-    <style>
-      body {
-        margin: 0;
-        padding: 0;
-        font-family: 'Inter', -apple-system, sans-serif;
-        background: #06060c;
-        color: #ffffff;
-        min-height: 100vh;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
-        position: relative;
-      }
-      
-      .card {
-        position: relative;
-        z-index: 10;
-        max-width: 480px;
-        width: 90%;
-        background: rgba(18, 18, 28, 0.75);
-        backdrop-filter: blur(20px);
-        -webkit-backdrop-filter: blur(20px);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 24px;
-        padding: 48px 40px;
-        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8), inset 0 1px 1px rgba(255, 255, 255, 0.15);
-        text-align: center;
-        animation: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-      
-      .brand {
-        font-family: 'Outfit', sans-serif;
-        font-size: 14px;
-        font-weight: 700;
-        letter-spacing: 3px;
-        color: rgba(255, 255, 255, 0.4);
-        text-transform: uppercase;
-        margin-bottom: 32px;
-      }
-      
-      .icon-wrap {
-        width: 72px;
-        height: 72px;
-        border-radius: 50%;
-        background: rgba(${isSuccess ? "72, 199, 116" : "241, 70, 104"}, 0.1);
-        border: 1px solid rgba(${isSuccess ? "72, 199, 116" : "241, 70, 104"}, 0.25);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 28px;
-        color: ${iconColor};
-        box-shadow: 0 0 24px rgba(${isSuccess ? "72, 199, 116" : "241, 70, 104"}, 0.15);
-      }
-      
-      .status-icon {
-        width: 32px;
-        height: 32px;
-      }
-      
-      h1 {
-        font-family: 'Outfit', sans-serif;
-        font-size: 26px;
-        font-weight: 800;
-        margin: 0 0 16px;
-        letter-spacing: -0.5px;
-      }
-      
-      .title-success {
-        background: linear-gradient(135deg, #48c774 0%, #10b981 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-      }
-      
-      .title-error {
-        background: linear-gradient(135deg, #f14668 0%, #ef4444 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-      }
-      
-      p {
-        font-size: 15px;
-        line-height: 1.6;
-        color: #b5b5c9;
-        margin: 0 0 16px;
-      }
-      
-      .detail {
-        font-size: 13px;
-        color: #8a8a9e;
-        margin-bottom: 24px;
-        background: rgba(255, 255, 255, 0.03);
-        border: 1px solid rgba(255, 255, 255, 0.05);
-        border-radius: 8px;
-        padding: 8px 12px;
-        word-break: break-all;
-      }
-      
-      .hint {
-        font-size: 12px;
-        color: #5b5b7b;
-        margin-top: 32px;
-        border-top: 1px solid rgba(255, 255, 255, 0.06);
-        padding-top: 20px;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="card">
-      <div class="brand">Orion X Music Planet</div>
-      <div class="icon-wrap">
-        ${iconSvg}
-      </div>
-      <h1 class="${titleClass}">${title}</h1>
-      <p>${message}</p>
-      ${detailText ? `<div class="detail">${detailText}</div>` : ''}
-      <div class="hint">
-        ${isSuccess ? "You can safely close this browser tab." : "Please return to Orion and try again."}
-      </div>
-    </div>
-  </body>
-</html>
-  `;
-}
 
 let activeAuthServer = null;
 let activeAuthResolve = null;
@@ -657,12 +518,11 @@ function register() {
 
         if (code && returnedState === expectedState) {
           clearTimeout(timeoutId);
-          res.writeHead(200, { "Content-Type": "text/html" });
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
           res.end(getAuthResponsePage(
-            true, 
-            "Authentication Successful!", 
-            "Orion has successfully connected to your Google account.",
-            "You can close this tab and return to the Orion application."
+            true,
+            "You're signed in",
+            "Orion has connected to your Google account. Your watchlist, settings, and playlists are ready to sync.",
           ));
           
           if (!serverClosed) {
@@ -719,10 +579,10 @@ function register() {
           }
         } else {
           clearTimeout(timeoutId);
-          res.writeHead(400, { "Content-Type": "text/html" });
+          res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
           res.end(getAuthResponsePage(
             false,
-            "Authentication Failed",
+            "Couldn't finish signing in",
             "Orion could not connect to your Google account.",
             err || (code ? "The sign-in response could not be verified. Please try again." : "No authorization code received")
           ));

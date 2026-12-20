@@ -11,9 +11,9 @@ export function snapshotWelcomeAudience(store=localStorage){
   }catch{}
   return 'new';
 }
-export function welcomeCompleted(store=localStorage){try{return JSON.parse(store.getItem(WELCOME_KEY)||'null')?.major===4;}catch{return false;}}
+export function welcomeCompleted(store=localStorage){try{return JSON.parse(store.getItem(WELCOME_KEY)||'null')?.major===5;}catch{return false;}}
 export function finishWelcome(target,store=localStorage){
-  const value=JSON.stringify({schema:1,major:4,completedAt:Date.now()});store.setItem(WELCOME_KEY,value);
+  const value=JSON.stringify({schema:1,major:5,completedAt:Date.now()});store.setItem(WELCOME_KEY,value);
   if(store.getItem(WELCOME_KEY)!==value)throw Error('WELCOME_NOT_SAVED');
   destination=target==='music-home'?'music-home':null;
 }

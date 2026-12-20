@@ -11,10 +11,11 @@ import LibrarySettingsGroup from "./groups/LibrarySettingsGroup";
 import BackupSettingsGroup from "./groups/BackupSettingsGroup";
 import StorageSettingsGroup from "./groups/StorageSettingsGroup";
 import MusicAppearanceSettings from "./sections/MusicAppearanceSettings";
+import GlimpseSettingsSection from "./sections/GlimpseSettingsSection";
 import DesktopPageHeader from "../../components/common/DesktopPageHeader";
 
 export default function SettingsContent({ model }) {
-  const { contentRef } = model;
+  const { contentRef, onOpenGuide, secGlimpse } = model;
   return (
 <div
         ref={contentRef}
@@ -24,6 +25,17 @@ export default function SettingsContent({ model }) {
           eyebrow="Orion Desktop"
           title="Settings"
           subtitle="Customize Orion on this Desktop."
+          actions={onOpenGuide ? (
+            <button
+              type="button"
+              className="orion-guide-trigger"
+              aria-label="Settings Guide"
+              title="Settings Guide"
+              onClick={onOpenGuide}
+            >
+              ?
+            </button>
+          ) : null}
         />
 
         {/* ══════════════════════════════════════════════════════════════════ */}
@@ -73,6 +85,11 @@ export default function SettingsContent({ model }) {
         {/* GROUP: BACKUP                                                      */}
         {/* ══════════════════════════════════════════════════════════════════ */}
         <BackupSettingsGroup model={model} />
+
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* GROUP: GLIMPSE                                                     */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        <GlimpseSettingsSection sectionRef={secGlimpse} />
 
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: STORAGE & DATA                                              */}

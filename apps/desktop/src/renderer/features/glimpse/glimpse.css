@@ -1,0 +1,430 @@
+.glimpse-page {
+  padding: var(--desktop-page-top) var(--desktop-page-inline) var(--desktop-page-bottom);
+  max-width: 1520px;
+  margin: 0 auto;
+}
+
+.glimpse-header .orion-page-header {
+  margin-bottom: 20px;
+}
+
+.glimpse-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text2);
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+  flex-shrink: 0;
+}
+
+.glimpse-icon-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--surface2);
+}
+
+.glimpse-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.glimpse-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.glimpse-select-wrap select {
+  appearance: auto;
+  color-scheme: dark;
+  min-width: 152px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.glimpse-select-wrap select:hover,
+.glimpse-select-wrap select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.glimpse-select-wrap select option {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.glimpse-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 200px;
+  min-width: 180px;
+  max-width: 320px;
+  margin-left: auto;
+}
+
+.glimpse-search-icon {
+  position: absolute;
+  left: 12px;
+  color: var(--text3);
+  pointer-events: none;
+  display: inline-flex;
+}
+
+.glimpse-search-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 32px 0 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 13px;
+  color-scheme: dark;
+  transition: border-color 0.15s ease;
+}
+
+.glimpse-search-input::placeholder {
+  color: var(--text3);
+}
+
+.glimpse-search-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.glimpse-search-clear {
+  position: absolute;
+  right: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text3);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 4px;
+}
+
+.glimpse-search-clear:hover {
+  color: var(--text);
+}
+
+.glimpse-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.glimpse-filter-btn:hover,
+.glimpse-filter-btn.active {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--surface2);
+}
+
+.glimpse-filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.glimpse-filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.glimpse-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.glimpse-filter-field span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+
+.glimpse-stage-layout {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 20px;
+  align-items: stretch;
+}
+
+.glimpse-stage-shell {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  aspect-ratio: 16 / 9;
+  isolation: isolate;
+}
+
+.glimpse-ambient-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-size: cover;
+  background-position: center;
+  filter: blur(80px) saturate(1.35);
+  opacity: 0.16;
+  transform: scale(1.15);
+  pointer-events: none;
+  transition: background-image 0.45s ease, opacity 0.35s ease;
+}
+
+.glimpse-webview {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--media-black);
+}
+
+.glimpse-stage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px;
+  text-align: center;
+  background: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.glimpse-stage-overlay strong {
+  font-size: 17px;
+  color: var(--text);
+}
+
+.glimpse-stage-overlay p {
+  margin: 0;
+  max-width: 420px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text2);
+}
+
+.glimpse-stage-art {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-size: cover;
+  background-position: center;
+  opacity: 0.28;
+  filter: blur(6px);
+}
+
+.glimpse-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.glimpse-rail-eyebrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.glimpse-rating-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.glimpse-reason-chip {
+  align-self: flex-start;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.glimpse-rail-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.glimpse-rail-clip {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text2);
+}
+
+.glimpse-rail-meta {
+  font-size: 12px;
+  color: var(--text3);
+}
+
+.glimpse-rail-overview {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text3);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.glimpse-rail-primary {
+  width: 100%;
+  justify-content: center;
+}
+
+.glimpse-rail-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.glimpse-rail-actions .btn {
+  justify-content: center;
+  padding: 9px 10px;
+  font-size: 12.5px;
+}
+
+.glimpse-rail-nav {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.glimpse-rail-counter {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
+
+.glimpse-rail-keys {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text3);
+}
+
+.glimpse-status-note {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text2);
+  font-size: 13px;
+}
+
+.glimpse-empty {
+  padding: 56px 24px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: center;
+}
+
+.glimpse-empty h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  color: var(--text);
+}
+
+.glimpse-empty p {
+  margin: 0 0 18px;
+  color: var(--text3);
+  font-size: 13.5px;
+}
+
+@media (max-width: 1120px) {
+  .glimpse-stage-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glimpse-ambient-backdrop {
+    transition: none;
+  }
+}

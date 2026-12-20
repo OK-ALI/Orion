@@ -30,8 +30,16 @@ export interface AnimeIdentityDiagnostic {
   countMatch?: boolean; dateMatch?: boolean; episodeInRange?: boolean;
 }
 export type AnimeIdentityDiagnosticSink = (event: AnimeIdentityDiagnostic) => void;
+const ROMAN_NUMERALS: Record<string, string> = {
+  ii: '2', iii: '3', iv: '4', vi: '6', vii: '7', viii: '8',
+};
 export const normalizeAnimeTitle = (title: string): string => title.normalize('NFKC')
-  .toLocaleLowerCase('en-US').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  .toLocaleLowerCase('en-US')
+  .replace(/\s*\(tv\)\s*$/i, '')
+  .replace(/&/g, ' and ')
+  .replace(/[^\p{L}\p{N}]+/gu, ' ')
+  .trim()
+  .replace(/\b(ii|iii|iv|vi|vii|viii)\b/g, (token) => ROMAN_NUMERALS[token] || token);
 export const describeAnimeLookupTitle = (title: string): string =>
   /[:/@=]|\b(?:bearer|cookie|authorization)\b/i.test(title) ? 'redacted' : normalizeAnimeTitle(title).slice(0, 100);
 export function emitAnimeIdentityDiagnostic(sink: AnimeIdentityDiagnosticSink | undefined, event: AnimeIdentityDiagnostic): void {

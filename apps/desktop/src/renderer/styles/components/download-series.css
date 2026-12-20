@@ -29,3 +29,65 @@
   .download-episode-number { display: none; }
   .download-episode-card .download-card-title { gap: 8px; }
 }
+
+.download-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 11px 16px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.download-select-bar__count {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.download-select-bar__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.download-select-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--surface2);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.download-select-check:hover { border-color: var(--accent); }
+.download-select-check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.download-select-check.is-checked,
+.download-select-check.is-mixed {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.download-series.is-selected,
+.download-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.download-series-header-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-left: 14px;
+}
+.download-series-header-row > .download-series-toggle {
+  padding-left: 4px;
+}

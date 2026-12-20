@@ -55,37 +55,38 @@ function injectRemoteCursorStyle() {
     #__orion_remote_cursor__::before {
       content: "";
       position: absolute;
-      width: 18px;
-      height: 18px;
-      left: -9px;
-      top: -9px;
-      border: 1px solid rgba(255, 86, 94, 0.72);
+      width: 26px;
+      height: 26px;
+      left: -13px;
+      top: -13px;
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
       border-radius: 50%;
-      background: rgba(229, 9, 20, 0.14);
-      box-shadow: 0 0 9px rgba(229, 9, 20, 0.24);
-      opacity: 0.5;
-      transform: scale(0.82);
-      transition: opacity 90ms ease, transform 90ms ease;
+      background: radial-gradient(circle, rgba(229, 9, 20, 0.46) 0%, rgba(229, 9, 20, 0.16) 54%, transparent 78%);
+      box-shadow: 0 0 14px rgba(229, 9, 20, 0.30);
+      opacity: 0.78;
+      transform: scale(0.88);
+      transition: opacity 105ms ease, transform 105ms ease, border-color 105ms ease;
     }
     #__orion_remote_cursor__ > span {
       position: absolute;
-      top: -1px;
-      left: -1px;
-      width: 18px;
-      height: 23px;
-      background: #e50914;
-      clip-path: polygon(5% 0, 82% 57%, 53% 60%, 69% 93%, 53% 100%, 36% 65%, 15% 87%);
-      filter: drop-shadow(0 1px 1px rgba(0,0,0,0.82)) drop-shadow(0 0 4px rgba(229,9,20,0.36));
-      transform-origin: 2px 2px;
-      transition: transform 80ms ease, filter 90ms ease;
+      width: 7px;
+      height: 7px;
+      left: -3.5px;
+      top: -3.5px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 10px rgba(255, 86, 94, 0.85);
+      transform-origin: center;
+      transition: transform 90ms ease, box-shadow 90ms ease;
     }
     #__orion_remote_cursor__.is-pressed::before {
-      opacity: 0.9;
-      transform: scale(0.7);
+      opacity: 1;
+      transform: scale(0.68);
+      border-color: #ffffff;
     }
     #__orion_remote_cursor__.is-pressed > span {
-      transform: scale(0.78);
-      filter: drop-shadow(0 0 7px rgba(255,86,94,0.9));
+      transform: scale(1.34);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 86, 94, 0.95);
     }
     @media (prefers-reduced-motion: reduce) {
       #__orion_remote_cursor__,

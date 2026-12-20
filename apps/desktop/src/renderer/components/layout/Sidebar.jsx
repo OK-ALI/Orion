@@ -39,6 +39,7 @@ const NAV_GROUPS = [
       { id: "home", label: "Home", icon: HomeIcon },
       { id: "search", label: "Search", icon: SearchIcon },
       { id: "discover", label: "Discover", icon: CompassIcon },
+      { id: "glimpse", label: "Glimpse", icon: CinemaIcon },
       { id: "constellation", label: "Constellation", icon: ConstellationIcon },
     ],
   },

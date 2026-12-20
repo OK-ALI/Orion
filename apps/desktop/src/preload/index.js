@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer, webFrame } = require("electron");
 const dependencies = { ipcRenderer, webFrame };
 const electronApi = {
   ...require("./api/window")(dependencies),
+  ...require("./api/appIcon")(dependencies),
   ...require("./api/downloads")(dependencies),
   ...require("./api/player")(dependencies),
   ...require("./api/subtitles")(dependencies),

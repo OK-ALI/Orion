@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { storage, STORAGE_KEYS } from "../../services/settingsStore";
 
 const ACTIVE_STATUSES = new Set(["queued", "preflighting", "downloading", "processing"]);
@@ -6,6 +6,33 @@ const ACTIVE_STATUSES = new Set(["queued", "preflighting", "downloading", "proce
 export function useDownloads() {
   const [downloads, setDownloads] = useState([]);
   const [highlightDownload, setHighlightDownload] = useState(null);
+  const downloadsRef = useRef([]);
+  useEffect(() => {
+    downloadsRef.current = downloads;
+  }, [downloads]);
+
+  // Automatically resume downloads that failed strictly due to transient
+  // network loss once connectivity returns (never retries 401/403/verification failures).
+  useEffect(() => {
+    if (!window.electron?.resumeDownload) return undefined;
+    const onRestored = () => {
+      const retryable = downloadsRef.current.filter(
+        (d) => d.status === "failed" && d.retryableOnReconnect === true,
+      );
+      if (!retryable.length) return;
+      const retryIds = new Set(retryable.map((d) => d.id));
+      setDownloads((previous) => previous.map((d) => (
+        retryIds.has(d.id)
+          ? { ...d, retryableOnReconnect: false, lastMessage: "Connection restored — resuming…" }
+          : d
+      )));
+      for (const item of retryable) {
+        window.electron.resumeDownload({ id: item.id }).catch?.(() => {});
+      }
+    };
+    window.addEventListener("orion:network-restored", onRestored);
+    return () => window.removeEventListener("orion:network-restored", onRestored);
+  }, []);
 
   useEffect(() => {
     if (!window.electron) return undefined;
