@@ -10,6 +10,7 @@ const {
 } = require("./integrity");
 
 const ALLOWED_FORMATS = new Set(["exe", "deb", "pacman", "dmg", "dmg_arm64", "appimage"]);
+const ENVELOPE_REQUIRED_FORMATS = new Set(["exe", "appimage", "deb", "pacman"]);
 const ALLOWED_REDIRECT_HOSTS = new Set([
   "github.com",
   "objects.githubusercontent.com",
@@ -259,6 +260,31 @@ function waitForSpawn(child) {
   });
 }
 
+function installAppImage(downloadedPath, targetAppImagePath = process.env.APPIMAGE, fsImpl = fs) {
+  if (!targetAppImagePath) {
+    fsImpl.chmodSync(downloadedPath, 0o755);
+    return { launchPath: downloadedPath, replaced: false };
+  }
+  const resolvedTarget = path.resolve(targetAppImagePath);
+  const tempPath = `${resolvedTarget}.orion-update.tmp`;
+  try {
+    fsImpl.copyFileSync(downloadedPath, tempPath);
+    fsImpl.chmodSync(tempPath, 0o755);
+    fsImpl.renameSync(tempPath, resolvedTarget);
+  } catch (error) {
+    try { fsImpl.rmSync(tempPath, { force: true }); } catch {}
+    if (error?.code === "EACCES" || error?.code === "EROFS" || error?.code === "EPERM") {
+      throw updateFailure(
+        "Orion couldn't replace the existing AppImage here (permission denied). Move Orion to a writable folder such as ~/Applications and try again.",
+        "permission",
+      );
+    }
+    throw error;
+  }
+  try { fsImpl.rmSync(downloadedPath, { force: true }); } catch {}
+  return { launchPath: resolvedTarget, replaced: true };
+}
+
 async function launchInstaller(format, filePath) {
   if (format === "exe") {
     const child = spawn(filePath, [], { detached: true, stdio: "ignore" });
@@ -267,8 +293,8 @@ async function launchInstaller(format, filePath) {
     return { exit: true };
   }
   if (format === "appimage") {
-    fs.chmodSync(filePath, 0o755);
-    const child = spawn(filePath, [], { detached: true, stdio: "ignore" });
+    const { launchPath } = installAppImage(filePath);
+    const child = spawn(launchPath, [], { detached: true, stdio: "ignore" });
     await waitForSpawn(child);
     child.unref();
     return { exit: true };
@@ -286,8 +312,8 @@ async function launchInstaller(format, filePath) {
         { bin: "pamac-installer", args: [filePath] },
       ]
     : [
-        { bin: "pkexec", args: ["dpkg", "-i", filePath] },
         { bin: "pkexec", args: ["apt", "install", "-y", filePath] },
+        { bin: "pkexec", args: ["dpkg", "-i", filePath] },
         { bin: "gdebi-gtk", args: [filePath] },
         { bin: "gdebi", args: ["-n", filePath] },
       ];
@@ -338,7 +364,7 @@ function register(getMainWindow, { writeSecretMigration } = {}) {
     if (format === "exe" && !expectedSignerSha256) {
       return { ok: false, state: "failed", error: "We couldn't verify this update. Nothing was installed." };
     }
-    if (format === "exe") {
+    if (ENVELOPE_REQUIRED_FORMATS.has(format)) {
       try {
         verifyReleaseEnvelope(input, app.getVersion());
       } catch {
@@ -438,6 +464,7 @@ function register(getMainWindow, { writeSecretMigration } = {}) {
 
 module.exports = {
   compareVersions,
+  installAppImage,
   readTransaction,
   reconcileTransaction,
   register,

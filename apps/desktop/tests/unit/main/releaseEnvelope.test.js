@@ -99,4 +99,85 @@ test("installation IPC rejects unsigned renderer metadata before creating files 
   const result = await handlers.get("download-and-install-update")({}, input);
   assert.equal(result.ok, false);
   assert.match(result.error, /couldn't verify/);
+
+  const linuxInput = linuxFixture("appimage", "Orion-5.1.0-x86_64.AppImage");
+  delete linuxInput.releaseEnvelope;
+  const linuxResult = await handlers.get("download-and-install-update")({}, linuxInput);
+  assert.equal(linuxResult.ok, false);
+  assert.match(linuxResult.error, /couldn't verify/);
+});
+
+function linuxFixture(format, name, overrides = {}) {
+  const artifact = {
+    name, platform: "linux", productId: "com.orion.musicplanet",
+    buildNumber: null, size: 8192, sha256: "ef".repeat(32), signerSha256: null,
+    ...overrides.artifact,
+  };
+  const payload = {
+    schemaVersion: 2, sequence: 510, version: "5.1.0", tag: "v5.1.0", channel: "stable",
+    publishedAt: "2026-12-22T00:00:00Z", minimumUpdaterVersion: "5.0.0", rolloutPercentage: 100,
+    artifacts: [artifact], ...overrides.payload,
+  };
+  const bytes = Buffer.from(JSON.stringify(payload));
+  return {
+    format, targetVersion: "5.1.0", assetName: artifact.name,
+    url: `https://github.com/OK-ALI/Orion/releases/download/v5.1.0/${artifact.name}`,
+    expectedSize: artifact.size, expectedSha256: artifact.sha256, expectedSignerSha256: null,
+    releaseEnvelope: {
+      schemaVersion: 2, algorithm: "Ed25519", keyId: "fixture", payload: bytes.toString("base64url"),
+      signature: crypto.sign(null, bytes, privateKey).toString("base64url"),
+    },
+  };
+}
+
+test("Linux AppImage and deb updates verify real Ed25519 envelopes without Authenticode", () => {
+  assert.equal(verifyReleaseEnvelope(linuxFixture("appimage", "Orion-5.1.0-x86_64.AppImage"), "5.0.0", keys).version, "5.1.0");
+  assert.equal(verifyReleaseEnvelope(linuxFixture("deb", "orion_5.1.0_amd64.deb"), "5.0.0", keys).version, "5.1.0");
+  assert.throws(() => verifyReleaseEnvelope(linuxFixture("appimage", "Orion-5.1.0-x86_64.AppImage"), "5.1.0", keys), /couldn't verify/);
+  assert.throws(() => verifyReleaseEnvelope(linuxFixture("appimage", "Orion-5.1.0.deb"), "5.0.0", keys), /couldn't verify/);
+  assert.throws(() => verifyReleaseEnvelope(linuxFixture("deb", "orion_amd64.deb"), "5.0.0", keys), /couldn't verify/);
+  assert.throws(() => verifyReleaseEnvelope(linuxFixture("appimage", "../Orion-5.1.0.AppImage"), "5.0.0", keys), /couldn't verify/);
+  assert.throws(() => verifyReleaseEnvelope(linuxFixture("appimage", "Orion-5.1.0.AppImage", { artifact: { platform: "windows" } }), "5.0.0", keys), /couldn't verify/);
+  const wrongSize = linuxFixture("appimage", "Orion-5.1.0.AppImage");
+  wrongSize.expectedSize += 1;
+  assert.throws(() => verifyReleaseEnvelope(wrongSize, "5.0.0", keys), /couldn't verify/);
+});
+
+test("installAppImage atomically replaces the running AppImage and cleans up on permission errors", () => {
+  const filename = path.resolve(__dirname, "../../../src/main/updates/ipc.js");
+  const runtime = { exports: {} };
+  const localRequire = createRequire(filename);
+  const electron = { app: {}, ipcMain: { handle: () => {} }, shell: {} };
+  vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
+    module: runtime, exports: runtime.exports, process, console,
+    require: (name) => name === "electron" ? electron : localRequire(name),
+  }, { filename });
+  const { installAppImage } = runtime.exports;
+  const ops = [];
+  const fakeFs = {
+    copyFileSync: (src, dst) => ops.push(["copy", src, dst]),
+    chmodSync: (target, mode) => ops.push(["chmod", target, mode]),
+    renameSync: (src, dst) => ops.push(["rename", src, dst]),
+    rmSync: (target) => ops.push(["rm", target]),
+  };
+  const target = path.resolve("/home/user/Applications/Orion.AppImage");
+  const downloaded = path.resolve("/home/user/.config/Orion/updates/orion-update-5.1.0.AppImage");
+  const result = installAppImage(downloaded, target, fakeFs);
+  assert.equal(result.launchPath, target);
+  assert.equal(result.replaced, true);
+  assert.equal(JSON.stringify(ops), JSON.stringify([
+    ["copy", downloaded, `${target}.orion-update.tmp`],
+    ["chmod", `${target}.orion-update.tmp`, 0o755],
+    ["rename", `${target}.orion-update.tmp`, target],
+    ["rm", downloaded],
+  ]));
+
+  const removed = [];
+  assert.throws(() => installAppImage(downloaded, target, {
+    copyFileSync: () => {},
+    chmodSync: () => {},
+    renameSync: () => { const err = new Error("denied"); err.code = "EACCES"; throw err; },
+    rmSync: (p) => removed.push(p),
+  }), /permission denied/i);
+  assert.equal(JSON.stringify(removed), JSON.stringify([`${target}.orion-update.tmp`]));
 });

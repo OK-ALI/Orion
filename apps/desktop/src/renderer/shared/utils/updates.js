@@ -71,6 +71,13 @@ const DESKTOP_FORMAT_BY_KIND = Object.freeze({
   "mac-dmg": "dmg",
 });
 
+function platformForFormat(format) {
+  if (format === "exe") return "windows";
+  if (format === "appimage" || format === "deb" || format === "pacman") return "linux";
+  if (format === "dmg" || format === "dmg_arm64") return "macos";
+  return null;
+}
+
 // Backward-compatible helpers retained for existing callers/tests.
 export function normaliseVersion(v) {
   const normalized = normalizeOrionVersionV1(v) || "0.0.0";
@@ -395,8 +402,9 @@ function buildIntegrityByFormat(release, integrityResult) {
     const format = formatForArtifact(artifact);
     if (!format) continue;
 
+    const platform = platformForFormat(format);
     const entry = integrityResult.schemaVersion === 2
-      ? findOrionReleaseIntegrityArtifactV2(integrityResult.payload, artifact.name, "windows")
+      ? (platform ? findOrionReleaseIntegrityArtifactV2(integrityResult.payload, artifact.name, platform) : null)
       : findOrionReleaseIntegrityArtifactV1(integrityResult.manifest, artifact.name);
 
     if (!entry) {

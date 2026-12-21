@@ -5,6 +5,12 @@ const RELEASE_PUBLIC_KEYS = Object.freeze({
   "orion-release-2026-01": "SuLjyzOgmmaEQcLLZ4BezrAJ8TVODzad/KRDbpGaflI=",
 });
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const LINUX_FORMAT_EXTENSIONS = Object.freeze({
+  appimage: ".appimage",
+  deb: ".deb",
+  pacman: ".pacman",
+});
+const SAFE_ARTIFACT_NAME = /^[A-Za-z0-9._+-]+$/;
 
 function compareVersions(left, right) {
   const parse = (value) => String(value || "0.0.0").replace(/^v/i, "").split(/-(.*)/s);
@@ -61,12 +67,27 @@ function verifyReleaseEnvelope(input, currentVersion, trustedKeys = RELEASE_PUBL
     || !Array.isArray(payload.artifacts)) return fail();
   const matches = payload.artifacts.filter((artifact) => artifact?.name === input.assetName);
   const artifact = matches[0];
-  if (matches.length !== 1 || artifact.platform !== "windows" || artifact.productId !== "com.orion.musicplanet"
-    || artifact.name !== `Orion.Setup.${payload.version}.exe` || artifact.buildNumber !== null
+  if (matches.length !== 1 || artifact.productId !== "com.orion.musicplanet"
+    || artifact.buildNumber !== null
     || !Number.isSafeInteger(artifact.size) || artifact.size <= 0 || artifact.size !== input.expectedSize
-    || !/^[a-f0-9]{64}$/.test(artifact.sha256) || artifact.sha256 !== input.expectedSha256
-    || artifact.signerSha256 !== ORION_WINDOWS_RELEASE_SIGNER_SHA256
-    || artifact.signerSha256 !== input.expectedSignerSha256 || input.format !== "exe") return fail();
+    || !/^[a-f0-9]{64}$/.test(artifact.sha256) || artifact.sha256 !== input.expectedSha256) return fail();
+
+  if (input.format === "exe") {
+    if (artifact.platform !== "windows"
+      || artifact.name !== `Orion.Setup.${payload.version}.exe`
+      || artifact.signerSha256 !== ORION_WINDOWS_RELEASE_SIGNER_SHA256
+      || artifact.signerSha256 !== input.expectedSignerSha256) return fail();
+  } else if (Object.hasOwn(LINUX_FORMAT_EXTENSIONS, input.format)) {
+    const expectedExt = LINUX_FORMAT_EXTENSIONS[input.format];
+    if (artifact.platform !== "linux"
+      || !SAFE_ARTIFACT_NAME.test(artifact.name)
+      || artifact.name.includes("..")
+      || !artifact.name.toLowerCase().endsWith(expectedExt)
+      || !artifact.name.includes(payload.version)
+      || (artifact.signerSha256 != null && artifact.signerSha256 !== input.expectedSignerSha256)) return fail();
+  } else {
+    return fail();
+  }
   let url;
   try { url = new URL(input.url); } catch { return fail(); }
   if (url.protocol !== "https:" || url.hostname !== "github.com" || url.port || url.username || url.password

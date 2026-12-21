@@ -1,0 +1,47 @@
+name: Linux build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Write allowlisted runtime configuration
+        env:
+          VITE_TMDB_READ_TOKEN: ${{ secrets.VITE_TMDB_READ_TOKEN }}
+          ORION_GOOGLE_CLIENT_ID: ${{ secrets.ORION_GOOGLE_CLIENT_ID }}
+          ORION_GOOGLE_CLIENT_SECRET: ${{ secrets.ORION_GOOGLE_CLIENT_SECRET }}
+        run: |
+          for key in VITE_TMDB_READ_TOKEN ORION_GOOGLE_CLIENT_ID ORION_GOOGLE_CLIENT_SECRET; do
+            if [ -z "${!key}" ]; then
+              echo "Missing required GitHub secret: $key" >&2
+              exit 1
+            fi
+          done
+          printf 'VITE_TMDB_READ_TOKEN=%s\nORION_GOOGLE_CLIENT_ID=%s\nORION_GOOGLE_CLIENT_SECRET=%s\n' \
+            "$VITE_TMDB_READ_TOKEN" \
+            "$ORION_GOOGLE_CLIENT_ID" \
+            "$ORION_GOOGLE_CLIENT_SECRET" > apps/desktop/.env
+      - name: Build Linux AppImage and deb
+        working-directory: apps/desktop
+        run: npm run dist:linux
+      - name: Verify packaged app.asar
+        run: node apps/desktop/scripts/verify-runtime-package.cjs apps/desktop/release/linux-unpacked/resources/app.asar
+      - name: Print artifact sizes and SHA-256
+        working-directory: apps/desktop/release
+        run: |
+          sha256sum *.AppImage *.deb
+          ls -lh *.AppImage *.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orion-linux
+          path: |
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
