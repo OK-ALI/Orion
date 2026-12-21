@@ -30,82 +30,89 @@ export default function GlimpseSettingsSection({ sectionRef }) {
         subtitle="Playback, ambient glow, and on-device smart recommendations for Glimpse"
       />
       <CleanRow
-        label="Start muted"
+        title="Start muted"
         description="Open Glimpse with muted audio. You can unmute any time during a session."
-      >
-        <Toggle
-          checked={Boolean(prefs.startMuted)}
-          onChange={(value) => update("startMuted", value)}
-          aria-label="Glimpse: Start muted"
-        />
-      </CleanRow>
+        right={(
+          <Toggle
+            value={Boolean(prefs.startMuted)}
+            onChange={(value) => update("startMuted", value)}
+            title="Glimpse: Start muted"
+          />
+        )}
+      />
       <Divider />
       <CleanRow
-        label="Auto-advance"
+        title="Auto-advance"
         description="Automatically move to the next clip when the current clip finishes."
-      >
-        <Toggle
-          checked={Boolean(prefs.autoAdvance)}
-          onChange={(value) => update("autoAdvance", value)}
-          aria-label="Glimpse: Auto-advance"
-        />
-      </CleanRow>
+        right={(
+          <Toggle
+            value={Boolean(prefs.autoAdvance)}
+            onChange={(value) => update("autoAdvance", value)}
+            title="Glimpse: Auto-advance"
+          />
+        )}
+      />
       <Divider />
       <CleanRow
-        label="Ambient glow"
+        title="Ambient glow"
         description="Let artwork colors glow softly behind the Glimpse stage."
-      >
-        <Toggle
-          checked={Boolean(prefs.ambientGlow)}
-          onChange={(value) => update("ambientGlow", value)}
-          aria-label="Glimpse: Ambient glow"
-        />
-      </CleanRow>
+        right={(
+          <Toggle
+            value={Boolean(prefs.ambientGlow)}
+            onChange={(value) => update("ambientGlow", value)}
+            title="Glimpse: Ambient glow"
+          />
+        )}
+      />
       <Divider />
       <CleanRow
-        label="Remember my place"
+        title="Remember my place"
         description="Restore your last tab and clip when you reopen Glimpse."
-      >
-        <Toggle
-          checked={Boolean(prefs.rememberPosition)}
-          onChange={(value) => update("rememberPosition", value)}
-          aria-label="Glimpse: Remember my place"
-        />
-      </CleanRow>
+        right={(
+          <Toggle
+            value={Boolean(prefs.rememberPosition)}
+            onChange={(value) => update("rememberPosition", value)}
+            title="Glimpse: Remember my place"
+          />
+        )}
+      />
       <Divider />
       <CleanRow
-        label="Smart recommendations"
+        title="Smart recommendations"
         description="Rank upcoming Discover clips from your Likes when sort is set to Manual. Everything stays on this computer."
-      >
-        <Toggle
-          checked={Boolean(prefs.smartRecommendations)}
-          onChange={(value) => update("smartRecommendations", value)}
-          aria-label="Glimpse: Smart recommendations"
-        />
-      </CleanRow>
+        right={(
+          <Toggle
+            value={Boolean(prefs.smartRecommendations)}
+            onChange={(value) => update("smartRecommendations", value)}
+            title="Glimpse: Smart recommendations"
+          />
+        )}
+      />
       <Divider />
       <CleanRow
-        label="Use my Library"
+        title="Use my Library"
         description="Boost titles on your Watchlist and soften titles you already watched. Requires Smart recommendations."
-      >
-        <Toggle
-          checked={Boolean(prefs.useLibrary)}
-          disabled={!prefs.smartRecommendations}
-          onChange={(value) => update("useLibrary", value)}
-          aria-label="Glimpse: Use my Library"
-        />
-      </CleanRow>
+        right={(
+          <Toggle
+            value={Boolean(prefs.useLibrary)}
+            disabled={!prefs.smartRecommendations}
+            onChange={(value) => update("useLibrary", value)}
+            title="Glimpse: Use my Library"
+          />
+        )}
+      />
       <Divider />
       <CleanRow
-        label="Prioritize scenes & clips"
+        title="Prioritize scenes & clips"
         description="Show authentic movie and anime scenes ahead of official trailers."
-      >
-        <Toggle
-          checked={Boolean(prefs.prioritizeScenes)}
-          onChange={(value) => update("prioritizeScenes", value)}
-          aria-label="Glimpse: Prioritize scenes and clips"
-        />
-      </CleanRow>
+        right={(
+          <Toggle
+            value={Boolean(prefs.prioritizeScenes)}
+            onChange={(value) => update("prioritizeScenes", value)}
+            title="Glimpse: Prioritize scenes and clips"
+          />
+        )}
+      />
     </div>
   );
 }

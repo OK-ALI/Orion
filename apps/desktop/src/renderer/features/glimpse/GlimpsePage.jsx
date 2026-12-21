@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DesktopPageHeader from "../../components/common/DesktopPageHeader";
 import OrionGuideModal from "../../components/common/OrionGuideModal";
 import { SettingsIcon, SearchIcon, ExternalLinkIcon, WarningIcon } from "../../components/common/Icons";
-import { REGION_PRESETS, SUBFILTER_PRESETS } from "../../shared/utils/discoverRegions";
+import GlimpseFilterPanel from "./GlimpseFilterPanel";
 import {
   GLIMPSE_PREFS_EVENT,
   GLIMPSE_SCENE_CHANNELS,
@@ -45,6 +45,9 @@ export default function GlimpsePage({
   const webviewRef = useRef(null);
   const restoredPositionRef = useRef(false);
   const resolvedHubAttemptedRef = useRef(new Set());
+  const wheelLockRef = useRef(0);
+  const wheelDeltaRef = useRef(0);
+  const [slideDir, setSlideDir] = useState("none"); // "next" | "prev" | "none"
   const [prefs, setPrefs] = useState(() => readGlimpsePrefs());
   const [tab, setTab] = useState(() => {
     const initial = readGlimpsePrefs();
@@ -57,6 +60,10 @@ export default function GlimpsePage({
   const [queries, setQueries] = useState({ discover: "", liked: "" });
   const [submittedQueries, setSubmittedQueries] = useState({ discover: "", liked: "" });
   const [muted, setMuted] = useState(() => readGlimpsePrefs().startMuted);
+  const mutedRef = useRef(muted);
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
   const [index, setIndex] = useState(0);
   const [reels, setReels] = useState([]);
   const [hubReels, setHubReels] = useState([]);
@@ -212,8 +219,9 @@ export default function GlimpsePage({
   const active = visibleList[index] || visibleList[0] || null;
   const activeLiked = Boolean(active && likes.some((item) => item.videoKey === active.videoKey));
   const embedUrl = useMemo(
-    () => (active && !offline ? createGlimpseWrapperUrl(active.videoKey, { muted: prefs.startMuted || muted, privacyEnhanced: true }) : ""),
-    // Deliberately keyed on video + attempt so Mute toggles live without reloading
+    () => (active && !offline ? createGlimpseWrapperUrl(active.videoKey, { muted: mutedRef.current, privacyEnhanced: true }) : ""),
+    // Deliberately keyed on video + attempt so Mute toggles live without reloading,
+    // while carrying the user's current session mute state (NOT forcing prefs.startMuted on clip #2+).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [active?.videoKey, attempt, offline],
   );
@@ -252,16 +260,37 @@ export default function GlimpsePage({
     return () => { cancelled = true; };
   }, [active, apiKey, hubMode, index, offline, tab, visibleList]);
 
-  const goPrev = useCallback(() => setIndex((i) => Math.max(0, i - 1)), []);
+  const goPrev = useCallback(() => {
+    setIndex((i) => {
+      if (i <= 0) return 0;
+      setSlideDir("prev");
+      return i - 1;
+    });
+  }, []);
   const goNext = useCallback(() => {
     setIndex((i) => {
       const next = Math.min(Math.max(0, visibleList.length - 1), i + 1);
+      if (next !== i) setSlideDir("next");
       if (tab === "discover" && hubMode === "orion" && hasMore && !loadingMore && next >= visibleList.length - 3) {
         void loadOrionFeed(page + 1, true);
       }
       return next;
     });
   }, [hasMore, hubMode, loadOrionFeed, loadingMore, page, tab, visibleList.length]);
+
+  const handleWheel = useCallback((event) => {
+    if (showGuide || loading || !active) return;
+    if (event.target?.closest?.("select, input, textarea, .glimpse-filter-panel")) return;
+    const now = Date.now();
+    if (now < wheelLockRef.current) return;
+    wheelDeltaRef.current += event.deltaY || 0;
+    if (Math.abs(wheelDeltaRef.current) < 48) return;
+    const down = wheelDeltaRef.current > 0;
+    wheelDeltaRef.current = 0;
+    wheelLockRef.current = now + 420;
+    if (down) goNext();
+    else goPrev();
+  }, [active, goNext, goPrev, loading, showGuide]);
 
   const toggleLike = useCallback(() => {
     if (!active) return;
@@ -335,8 +364,16 @@ export default function GlimpsePage({
       if (payload.type === "ready" || payload.type === "playing") {
         setPlayerState("playing");
         setPlayerError("");
+        // Keep YouTube's actual mute state strictly in sync with Orion's toggle button
+        const desiredMuted = mutedRef.current;
+        if (typeof payload.detail?.muted === "boolean" && payload.detail.muted !== desiredMuted) {
+          webview.executeJavaScript?.(`window.orionGlimpseMute?.(${desiredMuted ? "true" : "false"})`).catch?.(() => {});
+        }
       } else if (payload.type === "paused") {
         setPlayerState("paused");
+        if (typeof payload.detail?.muted === "boolean") {
+          setMuted(payload.detail.muted);
+        }
       } else if (payload.type === "ended") {
         if (prefs.autoAdvance) goNext();
         else setPlayerState("paused");
@@ -415,7 +452,7 @@ export default function GlimpsePage({
   const currentYear = new Date().getFullYear();
 
   return (
-    <div className="fade-in glimpse-page">
+    <div className="fade-in glimpse-page" onWheel={handleWheel}>
       {prefs.ambientGlow && active?.artworkUrl && (
         <div
           className="glimpse-ambient-backdrop"
@@ -528,91 +565,14 @@ export default function GlimpsePage({
       </div>
 
       {tab === "discover" && filtersOpen && (
-        <div className="glimpse-filter-panel">
-          <label className="glimpse-filter-field">
-            <span>Type</span>
-            <div className="glimpse-select-wrap">
-              <select value={filters.type} onChange={(e) => updateFilter("type", e.target.value)}>
-                <option value="all">All</option>
-                <option value="movie">Movies</option>
-                <option value="tv">TV Shows</option>
-                <option value="anime">Anime</option>
-              </select>
-            </div>
-          </label>
-
-          <label className="glimpse-filter-field">
-            <span>Genre</span>
-            <div className="glimpse-select-wrap">
-              <select
-                value={filters.genre?.id || ""}
-                onChange={(e) => {
-                  const id = Number(e.target.value);
-                  const found = genreOptions.find((g) => g.id === id) || null;
-                  updateFilter("genre", found);
-                }}
-              >
-                <option value="">All genres</option>
-                {genreOptions.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select>
-            </div>
-          </label>
-
-          <label className="glimpse-filter-field">
-            <span>Region</span>
-            <div className="glimpse-select-wrap">
-              <select value={filters.region} onChange={(e) => updateFilter("region", e.target.value)}>
-                {Object.entries(REGION_PRESETS).map(([id, preset]) => (
-                  <option key={id} value={id}>{preset.name}</option>
-                ))}
-              </select>
-            </div>
-          </label>
-
-          {filters.region !== "all" && SUBFILTER_PRESETS[filters.region] && (
-            <label className="glimpse-filter-field">
-              <span>Language / Area</span>
-              <div className="glimpse-select-wrap">
-                <select value={filters.subfilter} onChange={(e) => updateFilter("subfilter", e.target.value)}>
-                  {SUBFILTER_PRESETS[filters.region].map((sf) => (
-                    <option key={sf.id} value={sf.id}>{sf.name}</option>
-                  ))}
-                </select>
-              </div>
-            </label>
-          )}
-
-          <label className="glimpse-filter-field">
-            <span>Year</span>
-            <div className="glimpse-select-wrap">
-              <select value={filters.year} onChange={(e) => updateFilter("year", e.target.value)}>
-                <option value="">Any year</option>
-                {Array.from({ length: 30 }, (_, i) => currentYear - i).map((y) => (
-                  <option key={y} value={String(y)}>{y}</option>
-                ))}
-              </select>
-            </div>
-          </label>
-
-          <label className="glimpse-filter-field">
-            <span>Rating</span>
-            <div className="glimpse-select-wrap">
-              <select value={filters.rating} onChange={(e) => updateFilter("rating", e.target.value)}>
-                <option value="0">Any rating</option>
-                <option value="8">8.0+</option>
-                <option value="7">7.0+</option>
-                <option value="6">6.0+</option>
-                <option value="5">5.0+</option>
-              </select>
-            </div>
-          </label>
-
-          {activeFilterCount > 0 && (
-            <button type="button" className="btn btn-secondary" onClick={clearFilters}>
-              Clear filters
-            </button>
-          )}
-        </div>
+        <GlimpseFilterPanel
+          filters={filters}
+          genreOptions={genreOptions}
+          activeFilterCount={activeFilterCount}
+          currentYear={currentYear}
+          onUpdateFilter={updateFilter}
+          onClearFilters={clearFilters}
+        />
       )}
 
       {error && <div className="glimpse-status-note" role="status">{error}</div>}
@@ -625,7 +585,10 @@ export default function GlimpsePage({
       )}
 
       {!loading && active && (
-        <div className="glimpse-stage-layout">
+        <div
+          key={`reel-${active.videoKey}`}
+          className={`glimpse-stage-layout${slideDir === "next" ? " glimpse-slide-next" : slideDir === "prev" ? " glimpse-slide-prev" : ""}`}
+        >
           <div className="glimpse-stage-shell">
             {active.artworkUrl && (
               <div
@@ -737,7 +700,7 @@ export default function GlimpsePage({
             </div>
 
             <div className="glimpse-rail-keys">
-              ↑/↓ or J/K to browse · L to Like · M to Mute{active.tmdbId ? " · Enter for Details" : ""}
+              Scroll, ↑/↓, or J/K to browse · L Like · M Mute{active.tmdbId ? " · Enter Details" : ""}
             </div>
           </aside>
         </div>
