@@ -2,6 +2,7 @@
   "name": "@orion/desktop",
   "version": "5.0.0",
   "description": "Orion Desktop — Electron + React app",
+  "homepage": "https://github.com/OK-ALI/Orion",
   "author": "Orion",
   "license": "GPL-3.0",
   "private": true,
@@ -121,8 +122,25 @@
           ]
         }
       ],
-      "category": "Utility",
-      "icon": "public/icon.png"
+      "artifactName": "Orion-${version}-x86_64.${ext}",
+      "executableName": "orion",
+      "maintainer": "OK-ALI <OK-ALI@users.noreply.github.com>",
+      "category": "AudioVideo",
+      "icon": "public/icon.png",
+      "desktop": {
+        "entry": {
+          "Name": "Orion",
+          "StartupWMClass": "orion"
+        }
+      }
+    },
+    "deb": {
+      "artifactName": "orion_${version}_amd64.${ext}",
+      "depends": [
+        "libnotify4",
+        "libxtst6",
+        "libnss3"
+      ]
     },
     "extraResources": [
       {
