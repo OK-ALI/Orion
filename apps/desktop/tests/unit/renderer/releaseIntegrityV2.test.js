@@ -4,6 +4,7 @@ import {
   findOrionReleaseIntegrityArtifactV2,
   resolveOrionReleaseIntegrityEnvelopeV2,
 } from "@orion/shared/types";
+import { resolveLinuxSidecarEnvelope } from "../../../src/renderer/shared/utils/updates";
 
 const release = {
   version: "4.0.0",
@@ -67,5 +68,33 @@ describe("OrionReleaseIntegrityV2", () => {
     expect(resolveOrionReleaseIntegrityEnvelopeV2(envelope(futurePayload()), () => false, release)).toBeNull();
     expect(resolveOrionReleaseIntegrityEnvelopeV2(envelope(futurePayload({ tag: "v4.0.1" })), () => true, release)).toBeNull();
     expect(resolveOrionReleaseIntegrityEnvelopeV2(envelope(futurePayload({ channel: "nightly" })), () => true, release)).toBeNull();
+  });
+
+  it("keeps v2 strictly Windows/Android while verifying Linux sidecar manifests", () => {
+    const linuxArtifact = {
+      platform: "linux",
+      name: "Orion-4.0.0-x86_64.AppImage",
+      size: 8192,
+      sha256: "cd".repeat(32),
+      productId: "com.orion.musicplanet",
+      buildNumber: null,
+      signerSha256: null,
+    };
+    // Existing Mobile/Desktop v2 validator MUST reject Linux entries inside v2.
+    expect(resolveOrionReleaseIntegrityEnvelopeV2(
+      envelope(futurePayload({ artifacts: [linuxArtifact] })),
+      () => true,
+      release,
+    )).toBeNull();
+
+    // Linux sidecar validator MUST accept Linux entries and reject Windows entries or bad signatures.
+    const verified = resolveLinuxSidecarEnvelope(
+      envelope(futurePayload({ artifacts: [linuxArtifact] })),
+      () => true,
+      release,
+    );
+    expect(verified?.artifacts[0]?.name).toBe("Orion-4.0.0-x86_64.AppImage");
+    expect(resolveLinuxSidecarEnvelope(envelope(futurePayload({ artifacts: [linuxArtifact] })), () => false, release)).toBeNull();
+    expect(resolveLinuxSidecarEnvelope(envelope(futurePayload()), () => true, release)).toBeNull();
   });
 });

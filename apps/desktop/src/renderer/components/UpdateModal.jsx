@@ -101,7 +101,7 @@ export default function UpdateModal({
         expectedSize: integrityEntry.expectedSize,
         expectedSha256: integrityEntry.expectedSha256,
         expectedSignerSha256: integrityEntry.expectedSignerSha256,
-        releaseEnvelope: integrity.envelope,
+        releaseEnvelope: integrityEntry.envelope || integrity.envelope,
       });
       if (cancelRef.current) return;
       if (!result.ok) throw new Error(result.error || "Update failed");

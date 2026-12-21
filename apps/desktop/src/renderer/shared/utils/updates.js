@@ -20,6 +20,9 @@ import {
 } from "@orion/shared/types";
 
 export const GITHUB_REPO = "OK-ALI/Orion";
+export const ORION_LINUX_RELEASE_INTEGRITY_MANIFEST_NAME_V1 = "orion-release-integrity-linux-v1.json";
+
+const LINUX_FORMATS = new Set(["appimage", "deb", "pacman"]);
 
 const HIDDEN_RELEASE_DIRECTIVE_RE = /<!--\s*orion-(?:mobile|desktop)-rollout\s*:\s*\d{1,3}\s*-->/gi;
 
@@ -395,12 +398,132 @@ function formatForArtifact(artifact) {
   return DESKTOP_FORMAT_BY_KIND[artifact?.kind] || null;
 }
 
-function buildIntegrityByFormat(release, integrityResult) {
+function decodeBase64Url(value) {
+  const input = String(value || "").trim();
+  if (!input || !/^[A-Za-z0-9_-]+$/.test(input)) return null;
+  const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
+  const padding = "=".repeat((4 - (normalized.length % 4)) % 4);
+  try {
+    if (typeof globalThis.atob === "function") {
+      const binary = globalThis.atob(normalized + padding);
+      return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    }
+    if (typeof Buffer !== "undefined") {
+      return new Uint8Array(Buffer.from(normalized + padding, "base64"));
+    }
+  } catch {}
+  return null;
+}
+
+// Separate signed sidecar manifest for Linux so orion-release-integrity-v2.json
+// stays strictly Windows + Android compatible with every already-shipped client.
+export function resolveLinuxSidecarEnvelope(raw, verifySignature, release = null) {
+  if (!raw || typeof raw !== "object" || typeof verifySignature !== "function") return null;
+  if (Number(raw.schemaVersion) !== 2 || raw.algorithm !== "Ed25519") return null;
+  const keyId = String(raw.keyId || "").trim();
+  const payloadBytes = decodeBase64Url(raw.payload);
+  const signatureBytes = decodeBase64Url(raw.signature);
+  if (!keyId || !payloadBytes || signatureBytes?.length !== 64) return null;
+  if (!verifySignature(keyId, payloadBytes, signatureBytes)) return null;
+  let payload;
+  try { payload = JSON.parse(new TextDecoder().decode(payloadBytes)); } catch { return null; }
+  if (!payload || Number(payload.schemaVersion) !== 2) return null;
+  const sequence = Number(payload.sequence);
+  const tag = String(payload.tag || "").trim();
+  const version = normalizeOrionVersionV1(payload.version);
+  const minimumUpdaterVersion = normalizeOrionVersionV1(payload.minimumUpdaterVersion);
+  const rolloutPercentage = Number(payload.rolloutPercentage);
+  if (
+    !Number.isSafeInteger(sequence) || sequence <= 0
+    || !tag || !version || !["stable", "preview"].includes(String(payload.channel))
+    || !Number.isFinite(Date.parse(String(payload.publishedAt || "")))
+    || !minimumUpdaterVersion
+    || !Number.isInteger(rolloutPercentage) || rolloutPercentage < 0 || rolloutPercentage > 100
+    || !Array.isArray(payload.artifacts)
+  ) return null;
+  if (release && (release.tag !== tag || compareOrionVersionsV1(release.version, version) !== 0)) return null;
+  const artifacts = [];
+  const names = new Set();
+  for (const item of payload.artifacts) {
+    if (!item || typeof item !== "object") return null;
+    const name = String(item.name || "").trim();
+    const size = Number(item.size);
+    const sha256 = String(item.sha256 || "").trim().toLowerCase();
+    const signer = item.signerSha256 == null ? null : String(item.signerSha256).trim().toLowerCase();
+    if (
+      item.platform !== "linux"
+      || item.productId !== "com.orion.musicplanet"
+      || item.buildNumber !== null
+      || !name || names.has(name)
+      || !Number.isSafeInteger(size) || size <= 0
+      || !/^[a-f0-9]{64}$/.test(sha256)
+      || (signer !== null && !/^[a-f0-9]{64}$/.test(signer))
+    ) return null;
+    names.add(name);
+    artifacts.push({ platform: "linux", name, size, sha256, productId: item.productId, buildNumber: null, signerSha256: signer });
+  }
+  return artifacts.length ? { ...payload, version, minimumUpdaterVersion, artifacts } : null;
+}
+
+async function fetchLinuxReleaseIntegrity(release, currentVersion = "0.0.0") {
+  const asset = (release?.artifacts || []).find(
+    (artifact) => artifact.name === ORION_LINUX_RELEASE_INTEGRITY_MANIFEST_NAME_V1,
+  );
+  if (!asset) {
+    return { status: "missing", reason: "No Linux integrity manifest is published for this release.", manifestUrl: null, payload: null, envelope: null };
+  }
+  try {
+    const response = await fetch(asset.url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error("Linux release verification is unavailable.");
+    const envelope = await response.json();
+    const payload = resolveLinuxSidecarEnvelope(envelope, verifyOrionReleaseSignatureV1, release);
+    if (!payload) throw new Error("Linux release verification failed.");
+    if (compareOrionVersionsV1(release.version, currentVersion) > 0 && !canOrionUpdaterInstallV2(payload, currentVersion)) {
+      return { status: "incompatible", reason: "Install an earlier Orion update first.", manifestUrl: asset.url, payload: null, envelope: null };
+    }
+    return { status: "ready", reason: null, manifestUrl: asset.url, payload, envelope };
+  } catch {
+    return { status: "invalid", reason: "We couldn't verify this update. Nothing was installed.", manifestUrl: asset.url, payload: null, envelope: null };
+  }
+}
+
+function buildIntegrityByFormat(release, integrityResult, linuxIntegrityResult = null) {
   const byFormat = {};
 
   for (const artifact of release?.artifacts || []) {
     const format = formatForArtifact(artifact);
     if (!format) continue;
+
+    if (LINUX_FORMATS.has(format)) {
+      const sidecar = linuxIntegrityResult;
+      const entry = sidecar?.status === "ready"
+        ? findOrionReleaseIntegrityArtifactV2(sidecar.payload, artifact.name, "linux")
+        : null;
+      if (!entry) {
+        byFormat[format] = {
+          ok: false,
+          reason: sidecar?.reason || `No integrity record exists for ${artifact.name}.`,
+        };
+        continue;
+      }
+      if (artifact.size !== null && artifact.size !== entry.size) {
+        byFormat[format] = {
+          ok: false,
+          reason: `Published size does not match the integrity record for ${artifact.name}.`,
+        };
+        continue;
+      }
+      byFormat[format] = {
+        ok: true,
+        reason: null,
+        assetName: artifact.name,
+        expectedSize: entry.size,
+        expectedSha256: entry.sha256,
+        expectedSignerSha256: entry.signerSha256,
+        envelope: sidecar.envelope,
+      };
+      continue;
+    }
 
     const platform = platformForFormat(format);
     const entry = integrityResult.schemaVersion === 2
@@ -494,12 +617,14 @@ export async function checkForUpdates(channel = "stable") {
       assetNames[format] = artifact.name;
     }
 
+    const linuxIntegrityResult = await fetchLinuxReleaseIntegrity(data, currentVersion);
     const integrity = {
       status: integrityResult.status,
       envelope: integrityResult.envelope || null,
       reason: integrityResult.reason,
       manifestUrl: integrityResult.manifestUrl,
-      byFormat: buildIntegrityByFormat(data, integrityResult),
+      linuxManifestUrl: linuxIntegrityResult.manifestUrl,
+      byFormat: buildIntegrityByFormat(data, integrityResult, linuxIntegrityResult),
     };
 
     const result = {
