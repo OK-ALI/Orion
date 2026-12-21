@@ -139,7 +139,9 @@
       "depends": [
         "libnotify4",
         "libxtst6",
-        "libnss3"
+        "libnss3",
+        "libasound2t64 | libasound2",
+        "xdg-utils"
       ]
     },
     "extraResources": [
